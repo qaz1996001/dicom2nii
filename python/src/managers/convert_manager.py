@@ -10,6 +10,7 @@ from ..converters import DicomToNiftiConverter, NiftiToDicomConverter
 from ..core.config import Config
 from ..core.exceptions import ProcessingError
 from ..core.types import ExecutorType
+from ..processing.dicom.postprocess import DicomPostProcessManager
 from ..processing.nifti.postprocess import NiftiPostProcessManager
 from ..utils.reporting import generate_nifti_report, generate_study_report
 from .base import BaseManager
@@ -43,6 +44,7 @@ class ConvertManager(BaseManager):
         self._dicom_to_nifti_converter: Optional[DicomToNiftiConverter] = None
         self._nifti_to_dicom_converter: Optional[NiftiToDicomConverter] = None
         self._nifti_postprocessor: Optional[NiftiPostProcessManager] = None
+        self._dicom_postprocessor: Optional[DicomPostProcessManager] = None
 
     def run(self, executor: ExecutorType = None) -> None:
         """執行完整的轉換流程
@@ -98,6 +100,9 @@ class ConvertManager(BaseManager):
 
                 # 更新源路徑為重新命名後的 DICOM 路徑
                 dicom_source_path = self.output_dicom_path
+
+                # 執行 DICOM 後處理（元數據提取）
+                self._run_dicom_postprocessing(self.output_dicom_path)
 
                 # 生成 DICOM 報告
                 generate_study_report(self.output_dicom_path)
@@ -186,6 +191,22 @@ class ConvertManager(BaseManager):
 
         except Exception as e:
             raise ProcessingError(f"NIfTI 到 DICOM 轉換失敗: {str(e)}")
+
+    def _run_dicom_postprocessing(self, dicom_path: Path) -> None:
+        """執行 DICOM 後處理（元數據提取和驗證）"""
+        try:
+            self._log_progress("開始 DICOM 後處理")
+
+            if not self._dicom_postprocessor:
+                self._dicom_postprocessor = DicomPostProcessManager(dicom_path)
+
+            self._dicom_postprocessor.run(show_progress=False)
+
+            self._log_progress("DICOM 後處理完成")
+
+        except Exception as e:
+            # DICOM 後處理失敗不應該中斷整個流程
+            self._log_progress(f"DICOM 後處理警告: {str(e)}")
 
     def _run_nifti_postprocessing(self) -> None:
         """執行 NIfTI 後處理"""
