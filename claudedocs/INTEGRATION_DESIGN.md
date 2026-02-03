@@ -206,7 +206,7 @@ console.log(seriesType); // "T1_AXI", "DWI1000", etc.
 | 2.3 | AdcProcessingStrategy | ✅ 已完成 |
 | 2.4 | T2ProcessingStrategy | ⬜ 待實現 |
 | 2.5 | SWANProcessingStrategy | ⬜ 待實現 |
-| 2.6 | MRAProcessingStrategy | ⬜ 待實現 |
+| 2.6 | MRAProcessingStrategy (4策略) | ✅ 已完成 |
 | 2.7 | ASL/DSC/DTI/CVR/Resting | ⬜ 待實現 |
 
 ### 階段 3：PyO3 Bindings (P0)

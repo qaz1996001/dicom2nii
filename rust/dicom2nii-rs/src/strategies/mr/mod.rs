@@ -20,7 +20,10 @@ pub use dsc::DscProcessingStrategy;
 pub use dti::DtiProcessingStrategy;
 pub use dwi::DwiProcessingStrategy;
 pub use eadc::EadcProcessingStrategy;
-pub use mra::MraProcessingStrategy;
+pub use mra::{
+    MraBrainProcessingStrategy, MraNeckProcessingStrategy, MravrBrainProcessingStrategy,
+    MravrNeckProcessingStrategy,
+};
 pub use resting::RestingProcessingStrategy;
 pub use swan::SwanProcessingStrategy;
 pub use t1::T1ProcessingStrategy;
