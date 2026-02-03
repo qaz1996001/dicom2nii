@@ -60,7 +60,17 @@
       "Bash(RUST_LOG=dicom2nii::manager::series_organizer=debug ./dicom2nii.exe rename:*)",
       "Bash(D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\target\\\\release\\\\dicom2nii.exe rename:*)",
       "Bash(\"D:/00_Chen/Task04_git_shh/dicom2nii/claude-evaluate-pyo3-rust-Chiqg/target/release/dicom2nii.exe\" rename --help)",
-      "Bash(powershell.exe -Command \"& ''D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\target\\\\release\\\\dicom2nii.exe'' rename --input ''D:\\\\00_Chen\\\\Task08\\\\data\\\\error_case\\\\raw\\\\11625465_21302230104'' --output ''E:\\\\rename_dicom_test'' --report-csv ''E:\\\\rename_dicom_test\\\\report.csv''\")"
+      "Bash(powershell.exe -Command \"& ''D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\target\\\\release\\\\dicom2nii.exe'' rename --input ''D:\\\\00_Chen\\\\Task08\\\\data\\\\error_case\\\\raw\\\\11625465_21302230104'' --output ''E:\\\\rename_dicom_test'' --report-csv ''E:\\\\rename_dicom_test\\\\report.csv''\")",
+      "Bash(powershell.exe -Command \"Get-Content ''E:\\\\rename_dicom_test\\\\report.csv'' | Select-String ''DWI'' | Select-Object -First 10\")",
+      "Bash(powershell.exe -Command \"Get-Content ''E:\\\\rename_dicom_test\\\\report.csv'' | Select-String ''DWI0[,\\\\r\\\\n]'' | Select-Object -First 10\")",
+      "Bash(powershell.exe -Command \"Get-Content ''E:\\\\rename_dicom_test\\\\report.csv'' | Select-String ''synthseg''\")",
+      "Bash(git reset:*)",
+      "Bash(pip install:*)",
+      "Bash(where:*)",
+      "Bash(dir /s /b \"D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\*dcm2niix*\")",
+      "Bash(.targetreleasedicom2nii.exe download:*)",
+      "Bash(target/release/dicom2nii.exe download:*)",
+      "Bash(target/release/dicom2nii.exe check:*)"
     ],
     "additionalDirectories": [
       "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\dicom2nii-rust-migration-qGtG7",
