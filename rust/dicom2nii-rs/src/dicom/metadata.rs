@@ -218,14 +218,41 @@ impl DicomMetadata {
         }
     }
 
-    /// Check if T2 FLAIR based on TR/TE and inversion time
+    /// Check if T2 FLAIR based on TE and inversion time
+    ///
+    /// Python reference: dicom_rename_mr.py:1579-1606
+    /// ```python
+    /// te = float(dicom_ds[0x18, 0x81].value)  # TE
+    /// ti = dicom_ds.get((0x18, 0x82))  # Inversion Time
+    /// if te >= 80 and ti is not None:
+    ///     return T2SeriesRenameEnum.T2, SeriesEnum.FLAIR
+    /// ```
+    ///
+    /// Note: Python does NOT check TR for T2 FLAIR, only TE >= 80 and Inversion Time exists
     pub fn is_t2_flair(&self) -> bool {
         let config = get_config();
-        let thresholds = &config.thresholds.mr_parameters.t2_flair;
+        let te_min = config.thresholds.mr_parameters.t2_flair.te_min.unwrap_or(80.0);
 
-        match (self.repetition_time, self.echo_time) {
-            (Some(tr), Some(te)) => thresholds.matches(tr, te) && self.inversion_time.is_some(),
-            _ => false,
+        match self.echo_time {
+            Some(te) => te >= te_min && self.inversion_time.is_some(),
+            None => false,
+        }
+    }
+
+    /// Check if this is a T2 sequence (TE >= 80, no inversion time)
+    ///
+    /// Python reference: dicom_rename_mr.py:1598-1599
+    /// ```python
+    /// if te >= 80 and ti is None:
+    ///     return T2SeriesRenameEnum.T2
+    /// ```
+    pub fn is_t2_standard(&self) -> bool {
+        let config = get_config();
+        let te_min = config.thresholds.mr_parameters.t2_flair.te_min.unwrap_or(80.0);
+
+        match self.echo_time {
+            Some(te) => te >= te_min && self.inversion_time.is_none(),
+            None => false,
         }
     }
 

@@ -166,6 +166,7 @@ npm test
 | 2026-02-03 | `wtr.write_record(&[...])` with unnecessary borrow | Remove `&` - `wtr.write_record([...])` is sufficient |
 | 2026-02-03 | Using `.min().max()` for clamping | Use `.clamp(min, max)` instead |
 | 2026-02-03 | Build script expects global `maturin` command, suggests `pip install maturin` | Use `uv run maturin` instead; maturin is a dev dependency accessed via `uv sync --all-extras` |
+| 2026-02-03 | T2 FLAIR `is_t2_flair()` uses TR range (5990-10000) which Python doesn't check | Python T2 get_flair() only checks: `TE >= 80` + `Inversion Time exists` → FLAIR. Don't add TR threshold for T2 FLAIR |
 
 ### Prohibited Actions
 - Use `pip install` (use `uv add` instead)
