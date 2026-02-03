@@ -3,6 +3,7 @@
 //! This module provides integration with dcm2niix for converting
 //! DICOM files to NIfTI format.
 
+use super::embedded::{extract_embedded_dcm2niix, has_embedded_binary};
 use crate::config::{get_config, Dcm2niixSettings};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -19,10 +20,48 @@ pub struct NiftiConverter {
 
 impl NiftiConverter {
     /// Create a new NIfTI converter
+    ///
+    /// Resolution priority for dcm2niix path:
+    /// 1. User-specified path in config (if not default "dcm2niix")
+    /// 2. Embedded binary (if `embed-dcm2niix` feature is enabled)
+    /// 3. System PATH fallback ("dcm2niix")
     pub fn new() -> Self {
         let config = get_config();
+
+        // Resolution priority:
+        // 1. User-specified path via config (non-default)
+        // 2. Embedded binary (if available)
+        // 3. System PATH fallback
+        let dcm2niix_path = if config.dcm2niix.executable != "dcm2niix" {
+            // User explicitly specified a path
+            debug!(
+                "Using user-specified dcm2niix path: {}",
+                config.dcm2niix.executable
+            );
+            PathBuf::from(&config.dcm2niix.executable)
+        } else if has_embedded_binary() {
+            // Try to use embedded binary
+            match extract_embedded_dcm2niix() {
+                Ok(path) => {
+                    info!("Using embedded dcm2niix at {:?}", path);
+                    path
+                }
+                Err(e) => {
+                    warn!(
+                        "Failed to extract embedded dcm2niix: {}. Falling back to PATH.",
+                        e
+                    );
+                    PathBuf::from("dcm2niix")
+                }
+            }
+        } else {
+            // Fall back to system PATH
+            debug!("Using dcm2niix from system PATH");
+            PathBuf::from("dcm2niix")
+        };
+
         Self {
-            dcm2niix_path: PathBuf::from(&config.dcm2niix.executable),
+            dcm2niix_path,
             settings: config.dcm2niix.clone(),
         }
     }
