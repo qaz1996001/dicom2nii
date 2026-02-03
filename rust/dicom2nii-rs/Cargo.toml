@@ -86,7 +86,8 @@ default = []
 python = ["pyo3"]
 node = ["napi", "napi-derive", "tokio"]
 download = ["dicom-download", "tokio", "futures"]
-full = ["python", "node", "download"]
+embed-dcm2niix = []  # Embed dcm2niix binary for self-contained distribution
+full = ["python", "node", "download", "embed-dcm2niix"]
 
 [dev-dependencies]
 tempfile.workspace = true
