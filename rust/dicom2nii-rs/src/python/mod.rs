@@ -426,6 +426,12 @@ pub struct PyDicomMetadata {
     // Diffusion Parameters
     #[pyo3(get)]
     pub b_value: Option<i32>,
+    #[pyo3(get)]
+    pub dti_diffusion_directions: Option<u32>,
+
+    // Image Classification
+    #[pyo3(get)]
+    pub image_type: Vec<String>,
 
     // Vendor-specific
     #[pyo3(get)]
@@ -542,6 +548,8 @@ impl From<crate::dicom::DicomMetadata> for PyDicomMetadata {
             contrast_agent: metadata.contrast_agent,
             pulse_sequence_name: metadata.pulse_sequence_name,
             b_value: metadata.b_value,
+            dti_diffusion_directions: metadata.dti_diffusion_directions,
+            image_type: metadata.image_type,
             manufacturer_model: metadata.manufacturer_model,
         }
     }
