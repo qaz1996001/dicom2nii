@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["rust/dicom2nii-rs"]
+members = ["rust/dicom2nii-rs", "rust/dicom-download"]
 
 [workspace.package]
 version = "3.0.0"
@@ -10,11 +10,14 @@ authors = ["Brain Parcellation Team"]
 repository = "https://github.com/qaz1996001/brain-parcellation"
 
 [workspace.dependencies]
-# DICOM processing - use older stable versions
-dicom = "0.6"
-dicom-core = "0.6"
-dicom-object = "0.6"
-dicom-dictionary-std = "0.6"
+# DICOM processing - use latest version with Windows-compatible codecs
+# Using native_windows to avoid openjp2's posix_memalign issue on Windows/mingw
+# Disable default features to avoid rav1e (AVIF) which requires Rust 2024 edition
+dicom = { version = "0.8", default-features = false, features = ["inventory-registry"] }
+dicom-core = "0.8"
+dicom-object = "0.8"
+dicom-dictionary-std = "0.8"
+dicom-transfer-syntax-registry = { version = "0.8", default-features = false, features = ["native_windows", "openjpeg-sys"] }
 
 # NIfTI processing
 nifti = "0.15"
@@ -62,8 +65,11 @@ indicatif = "0.17"
 pyo3 = { version = "0.21", features = ["extension-module", "abi3-py39"] }
 
 # Node.js bindings
-napi = { version = "2.16", features = ["async", "napi8"] }
+napi = { version = "2.16", features = ["async", "napi8", "tokio_rt"] }
 napi-derive = "2.16"
+
+# Async runtime (for Node.js bindings)
+tokio = { version = "1.0", features = ["rt", "rt-multi-thread"] }
 
 # Testing
 tempfile = "3.10"
@@ -77,3 +83,4 @@ strip = true
 
 [profile.dev]
 opt-level = 1
+

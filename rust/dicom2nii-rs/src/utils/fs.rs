@@ -456,9 +456,10 @@ mod tests {
 
     #[test]
     fn test_generate_study_output_path() {
-        let path =
-            generate_study_output_path("/output", "PAT001", "20240101", "MR", "ACC123");
-        assert_eq!(path.to_string_lossy(), "/output/PAT001_20240101_MR_ACC123");
+        let path = generate_study_output_path("/output", "PAT001", "20240101", "MR", "ACC123");
+        // Use Path comparison for platform independence
+        let expected = std::path::Path::new("/output").join("PAT001_20240101_MR_ACC123");
+        assert_eq!(path, expected);
     }
 
     #[test]

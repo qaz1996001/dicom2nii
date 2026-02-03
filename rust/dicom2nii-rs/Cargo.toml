@@ -23,6 +23,7 @@ dicom.workspace = true
 dicom-core.workspace = true
 dicom-object.workspace = true
 dicom-dictionary-std.workspace = true
+dicom-transfer-syntax-registry.workspace = true
 
 # NIfTI processing
 nifti.workspace = true
@@ -73,10 +74,13 @@ pyo3 = { workspace = true, optional = true }
 napi = { workspace = true, optional = true }
 napi-derive = { workspace = true, optional = true }
 
+# Async runtime (for Node.js bindings)
+tokio = { workspace = true, optional = true }
+
 [features]
 default = []
 python = ["pyo3"]
-node = ["napi", "napi-derive"]
+node = ["napi", "napi-derive", "tokio"]
 full = ["python", "node"]
 
 [dev-dependencies]

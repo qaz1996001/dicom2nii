@@ -140,19 +140,22 @@ impl Patterns {
     fn new() -> Self {
         Self {
             // DWI/ADC
+            // Note: ADC exclusion of eADC is handled by the is_adc() helper function
             dwi: Regex::new(r"(?i).*(DWI|AUTODIFF).*").unwrap(),
-            adc: Regex::new(r"(?i).*(?<!e)(ADC|Apparent Diffusion Coefficient).*").unwrap(),
+            adc: Regex::new(r"(?i).*(ADC|Apparent Diffusion Coefficient).*").unwrap(),
             eadc: Regex::new(r"(?i).*(eADC).*").unwrap(),
 
             // SWAN
-            swan: Regex::new(r"(?i).*(?<!e)(SWAN).*").unwrap(),
+            // Note: SWAN exclusion of eSWAN is handled by the is_swan() helper function
+            swan: Regex::new(r"(?i).*(SWAN).*").unwrap(),
             eswan: Regex::new(r"(?i).*(eSWAN).*").unwrap(),
 
             // MRA
-            mra_brain: Regex::new(r"(?i).+(TOF)(((?!Neck).)*)$").unwrap(),
-            mra_neck: Regex::new(r"(?i).*(TOF).*((Neck+).*)$").unwrap(),
-            mravr_brain: Regex::new(r"(?i)((?!TOF|Neck).)*(MRA)((?!Neck).)*$").unwrap(),
-            mravr_neck: Regex::new(r"(?i)((?!TOF).)*(Neck.*MRA)|(MRA.*Neck).*$").unwrap(),
+            // Note: Neck exclusion is handled by helper functions using mra_neck pattern
+            mra_brain: Regex::new(r"(?i).*(TOF).*").unwrap(),
+            mra_neck: Regex::new(r"(?i).*(TOF).*(Neck).*").unwrap(),
+            mravr_brain: Regex::new(r"(?i).*(MRA).*").unwrap(),
+            mravr_neck: Regex::new(r"(?i).*(Neck.*MRA|MRA.*Neck).*").unwrap(),
 
             // T1
             t1: Regex::new(r"(?i).*(T1).*").unwrap(),
@@ -172,8 +175,9 @@ impl Patterns {
             asl_cbf_color: Regex::new(r"(?i)\(Color Transit corrected CBF\)").unwrap(),
             asl_pw: Regex::new(r"(?i)\(per del, mean PW, REF\)").unwrap(),
             asl_prod: Regex::new(r"(?i).*(ASL).*").unwrap(),
-            asl_prod_cbf: Regex::new(r"(?i).*((?<!r)CBF|Cerebral Blood Flow).*").unwrap(),
-            asl_prod_cbf_color: Regex::new(r"(?i).*((?<!r)CBF|SCREENSAVE).*").unwrap(),
+            // Note: rCBF exclusion is handled by helper functions
+            asl_prod_cbf: Regex::new(r"(?i).*(CBF|Cerebral Blood Flow).*").unwrap(),
+            asl_prod_cbf_color: Regex::new(r"(?i).*(CBF|SCREENSAVE).*").unwrap(),
 
             // DSC
             dsc: Regex::new(r"(?i).*(AUTOPWI|Perfusion).*").unwrap(),
@@ -194,11 +198,12 @@ impl Patterns {
             contrast: Regex::new(r"(?i)(\+C|C\+)").unwrap(),
 
             // NIfTI file patterns
-            nifti_adc: Regex::new(r"(?<!e)(ADC[a-z]{0,1}?)(\.nii\.gz)$").unwrap(),
-            nifti_adc_suffix: Regex::new(r"(?<!e)(ADC)([a-z]{0,1}?)(\.nii\.gz)$").unwrap(),
-            nifti_dwi: Regex::new(r"(?i)(DWI0)([a-z]{0,1}?)(\.nii\.gz)$").unwrap(),
-            nifti_swan: Regex::new(r"(?i)(?<!e)(SWAN[a-z]{0,2}?)(\.nii\.gz)$").unwrap(),
-            nifti_swan_suffix: Regex::new(r"(?i)(?<!e)(SWAN)([a-z]{0,2}?)(\.nii\.gz)$").unwrap(),
+            // Note: eADC/eSWAN exclusion is handled by helper functions checking the prefix
+            nifti_adc: Regex::new(r"(?i)(ADC[a-z]?)(\.nii\.gz)$").unwrap(),
+            nifti_adc_suffix: Regex::new(r"(?i)(ADC)([a-z]?)(\.nii\.gz)$").unwrap(),
+            nifti_dwi: Regex::new(r"(?i)(DWI0)([a-z]?)(\.nii\.gz)$").unwrap(),
+            nifti_swan: Regex::new(r"(?i)(SWAN[a-z]{0,2}?)(\.nii\.gz)$").unwrap(),
+            nifti_swan_suffix: Regex::new(r"(?i)(SWAN)([a-z]{0,2}?)(\.nii\.gz)$").unwrap(),
             nifti_t1: Regex::new(r"(T1.*)(\.nii\.gz)$").unwrap(),
             nifti_t1_suffix: Regex::new(r"(T1.*)(AXIr?|CORr?|SAGr?)([a-z]{0,1})(\.nii\.gz)$")
                 .unwrap(),
@@ -274,9 +279,9 @@ pub fn is_bravo(s: &str) -> bool {
     PATTERNS.bravo.is_match(s)
 }
 
-/// Check if a string matches an MRA Brain pattern
+/// Check if a string matches an MRA Brain pattern (TOF, excluding Neck)
 pub fn is_mra_brain(s: &str) -> bool {
-    PATTERNS.mra_brain.is_match(s)
+    PATTERNS.mra_brain.is_match(s) && !PATTERNS.mra_neck.is_match(s)
 }
 
 /// Check if a string matches an MRA Neck pattern
@@ -325,8 +330,10 @@ pub fn extract_dcm2niix_output(output: &str) -> Option<String> {
 
 /// Parse study folder name into components
 pub fn parse_study_folder(name: &str) -> Option<StudyFolderInfo> {
-    PATTERNS.study_folder.captures(name).map(|caps| {
-        StudyFolderInfo {
+    PATTERNS
+        .study_folder
+        .captures(name)
+        .map(|caps| StudyFolderInfo {
             patient_id: caps
                 .get(1)
                 .map(|m| m.as_str().to_string())
@@ -343,8 +350,7 @@ pub fn parse_study_folder(name: &str) -> Option<StudyFolderInfo> {
                 .get(4)
                 .map(|m| m.as_str().to_string())
                 .unwrap_or_default(),
-        }
-    })
+        })
 }
 
 /// Information extracted from study folder name

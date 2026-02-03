@@ -32,7 +32,7 @@ pub fn init_default_config() -> &'static Settings {
 }
 
 /// Main configuration structure
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Settings {
     /// General application settings
     #[serde(default)]
@@ -99,20 +99,6 @@ impl Settings {
         Self::find_config_file()
             .and_then(|p| Self::load(&p).ok())
             .unwrap_or_default()
-    }
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            general: GeneralSettings::default(),
-            filesystem: FilesystemSettings::default(),
-            dcm2niix: Dcm2niixSettings::default(),
-            thresholds: ThresholdSettings::default(),
-            dwi: DwiSettings::default(),
-            output: OutputSettings::default(),
-            postprocess: PostprocessSettings::default(),
-        }
     }
 }
 
@@ -214,19 +200,12 @@ impl Dcm2niixSettings {
 // Threshold Settings
 // ============================================================================
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ThresholdSettings {
+    #[serde(default)]
     pub file_size: FileSizeThresholds,
+    #[serde(default)]
     pub mr_parameters: MrParameterThresholds,
-}
-
-impl Default for ThresholdSettings {
-    fn default() -> Self {
-        Self {
-            file_size: FileSizeThresholds::default(),
-            mr_parameters: MrParameterThresholds::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -323,10 +302,10 @@ pub struct TrTeThreshold {
 impl TrTeThreshold {
     /// Check if TR/TE values match this threshold
     pub fn matches(&self, tr: f64, te: f64) -> bool {
-        let tr_ok = self.tr_min.map_or(true, |min| tr >= min)
-            && self.tr_max.map_or(true, |max| tr <= max);
-        let te_ok = self.te_min.map_or(true, |min| te >= min)
-            && self.te_max.map_or(true, |max| te <= max);
+        let tr_ok =
+            self.tr_min.map_or(true, |min| tr >= min) && self.tr_max.map_or(true, |max| tr <= max);
+        let te_ok =
+            self.te_min.map_or(true, |min| te >= min) && self.te_max.map_or(true, |max| te <= max);
         tr_ok && te_ok
     }
 }

@@ -59,10 +59,10 @@ pub struct ConvertManager {
     strategy_registry: Arc<StrategyRegistry>,
     /// NIfTI converter
     converter: NiftiConverter,
-    /// Parallel executor for processing
-    parallel_executor: ParallelExecutor,
-    /// Configuration settings
-    config: &'static Settings,
+    /// Parallel executor for processing (reserved for future use)
+    _parallel_executor: ParallelExecutor,
+    /// Configuration settings (reserved for future use)
+    _config: &'static Settings,
 }
 
 impl ConvertManager {
@@ -78,8 +78,8 @@ impl ConvertManager {
         Self {
             strategy_registry: Arc::new(StrategyRegistry::default()),
             converter: NiftiConverter::new(),
-            parallel_executor: ParallelExecutor::new(parallel_config),
-            config,
+            _parallel_executor: ParallelExecutor::new(parallel_config),
+            _config: config,
         }
     }
 
@@ -191,9 +191,9 @@ impl ConvertManager {
 
             // Convert to NIfTI
             let file_paths: Vec<&Path> = files.iter().map(|f| f.path.as_path()).collect();
-            let nifti_result = self
-                .converter
-                .convert(&file_paths, &series_output_dir, &series_name);
+            let nifti_result =
+                self.converter
+                    .convert(&file_paths, &series_output_dir, &series_name);
 
             match nifti_result {
                 Ok(output_path) => {

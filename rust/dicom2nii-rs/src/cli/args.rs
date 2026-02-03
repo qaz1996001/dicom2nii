@@ -152,7 +152,7 @@ pub struct ListArgs {
 impl Cli {
     /// Get the effective number of workers
     pub fn effective_workers(&self) -> usize {
-        self.workers.unwrap_or(4).min(16).max(1)
+        self.workers.unwrap_or(4).clamp(1, 16)
     }
 
     /// Check if progress bar should be shown

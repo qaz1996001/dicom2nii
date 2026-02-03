@@ -3,13 +3,15 @@
 //! This module provides structures and functions for extracting
 //! relevant metadata from DICOM files.
 
-use crate::config::{get_config, ContrastEnum, ImageOrientationEnum, MRAcquisitionType, ModalityEnum};
+use crate::config::{
+    get_config, ContrastEnum, ImageOrientationEnum, MRAcquisitionType, ModalityEnum,
+};
 use anyhow::Result;
 use dicom::dictionary_std::tags;
 use dicom::object::{FileDicomObject, InMemDicomObject, Tag};
 
 /// DICOM metadata container
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct DicomMetadata {
     // Patient Information
     pub patient_id: Option<String>,
@@ -105,7 +107,9 @@ impl DicomMetadata {
 
     /// Get the MR acquisition type (2D or 3D)
     pub fn get_acquisition_type(&self) -> Option<MRAcquisitionType> {
-        self.mr_acquisition_type.as_ref().and_then(|t| t.parse().ok())
+        self.mr_acquisition_type
+            .as_ref()
+            .and_then(|t| t.parse().ok())
     }
 
     /// Determine image orientation from direction cosines

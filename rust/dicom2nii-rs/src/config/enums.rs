@@ -392,6 +392,12 @@ pub enum MRSeriesRenameEnum {
 
     // DSC (Dynamic Susceptibility Contrast)
     DSC_RAW,
+    /// DSC Cerebral Blood Flow (color map)
+    DSCCBF_COLOR,
+    /// DSC Cerebral Blood Volume (color map)
+    DSCCBV_COLOR,
+    /// DSC Mean Transit Time (color map)
+    DSCMTT_COLOR,
 
     // DTI (Diffusion Tensor Imaging)
     DTI32D,
@@ -424,6 +430,26 @@ pub enum MRSeriesRenameEnum {
     // MRV (MR Venography)
     MRV,
     MRV_SAG,
+
+    // ASL (Arterial Spin Labeling)
+    /// Basic ASL sequence
+    ASLSEQ,
+    /// ASL Cerebral Blood Flow
+    ASLSEQCBF,
+    /// ASL Cerebral Blood Flow (color map)
+    ASLSEQCBF_COLOR,
+    /// ASL Arterial Transit Time
+    ASLSEQATT,
+    /// ASL Arterial Transit Time (color map)
+    ASLSEQATT_COLOR,
+    /// ASL Perfusion Weighted
+    ASLSEQPW,
+    /// ASL Production/Processed
+    ASLPROD,
+    /// ASL Production CBF
+    ASLPRODCBF,
+    /// ASL Production CBF (color map)
+    ASLPRODCBF_COLOR,
 }
 
 impl fmt::Display for MRSeriesRenameEnum {
@@ -443,6 +469,9 @@ impl EnumExt for MRSeriesRenameEnum {
             MRSeriesRenameEnum::RESTING,
             MRSeriesRenameEnum::RESTING2000,
             MRSeriesRenameEnum::DSC_RAW,
+            MRSeriesRenameEnum::DSCCBF_COLOR,
+            MRSeriesRenameEnum::DSCCBV_COLOR,
+            MRSeriesRenameEnum::DSCMTT_COLOR,
             MRSeriesRenameEnum::DTI32D,
             MRSeriesRenameEnum::DTI64D,
             MRSeriesRenameEnum::ADC,
@@ -463,6 +492,16 @@ impl EnumExt for MRSeriesRenameEnum {
             MRSeriesRenameEnum::MRAVR_NECK,
             MRSeriesRenameEnum::MRV,
             MRSeriesRenameEnum::MRV_SAG,
+            // ASL
+            MRSeriesRenameEnum::ASLSEQ,
+            MRSeriesRenameEnum::ASLSEQCBF,
+            MRSeriesRenameEnum::ASLSEQCBF_COLOR,
+            MRSeriesRenameEnum::ASLSEQATT,
+            MRSeriesRenameEnum::ASLSEQATT_COLOR,
+            MRSeriesRenameEnum::ASLSEQPW,
+            MRSeriesRenameEnum::ASLPROD,
+            MRSeriesRenameEnum::ASLPRODCBF,
+            MRSeriesRenameEnum::ASLPRODCBF_COLOR,
         ]
     }
 
@@ -476,6 +515,9 @@ impl EnumExt for MRSeriesRenameEnum {
             MRSeriesRenameEnum::RESTING => "RESTING",
             MRSeriesRenameEnum::RESTING2000 => "RESTING2000",
             MRSeriesRenameEnum::DSC_RAW => "DSC_RAW",
+            MRSeriesRenameEnum::DSCCBF_COLOR => "DSCCBF_COLOR",
+            MRSeriesRenameEnum::DSCCBV_COLOR => "DSCCBV_COLOR",
+            MRSeriesRenameEnum::DSCMTT_COLOR => "DSCMTT_COLOR",
             MRSeriesRenameEnum::DTI32D => "DTI32D",
             MRSeriesRenameEnum::DTI64D => "DTI64D",
             MRSeriesRenameEnum::ADC => "ADC",
@@ -496,6 +538,16 @@ impl EnumExt for MRSeriesRenameEnum {
             MRSeriesRenameEnum::MRAVR_NECK => "MRAVR_NECK",
             MRSeriesRenameEnum::MRV => "MRV",
             MRSeriesRenameEnum::MRV_SAG => "MRV_SAG",
+            // ASL
+            MRSeriesRenameEnum::ASLSEQ => "ASLSEQ",
+            MRSeriesRenameEnum::ASLSEQCBF => "ASLSEQCBF",
+            MRSeriesRenameEnum::ASLSEQCBF_COLOR => "ASLSEQCBF_COLOR",
+            MRSeriesRenameEnum::ASLSEQATT => "ASLSEQATT",
+            MRSeriesRenameEnum::ASLSEQATT_COLOR => "ASLSEQATT_COLOR",
+            MRSeriesRenameEnum::ASLSEQPW => "ASLSEQPW",
+            MRSeriesRenameEnum::ASLPROD => "ASLPROD",
+            MRSeriesRenameEnum::ASLPRODCBF => "ASLPRODCBF",
+            MRSeriesRenameEnum::ASLPRODCBF_COLOR => "ASLPRODCBF_COLOR",
         }
     }
 }
@@ -956,12 +1008,13 @@ impl EnumExt for BValue {
 // ============================================================================
 
 /// Unified series rename enum that can hold any series type
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum SeriesRename {
     CT(CTSeriesRename),
     MR(MRSeriesRenameEnum),
     T1(T1SeriesRenameEnum),
     T2(T2SeriesRenameEnum),
+    #[default]
     Null,
 }
 
@@ -974,12 +1027,6 @@ impl fmt::Display for SeriesRename {
             SeriesRename::T2(s) => write!(f, "{}", s),
             SeriesRename::Null => write!(f, ""),
         }
-    }
-}
-
-impl Default for SeriesRename {
-    fn default() -> Self {
-        SeriesRename::Null
     }
 }
 
