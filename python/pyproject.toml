@@ -7,14 +7,14 @@ packages = ["src"]
 
 [project]
 name = "dicom2nii"
-version = "2.0.0"
-description = "DICOM 到 NIfTI 轉換工具 - 重構版本"
+version = "2.1.0"
+description = "DICOM 到 NIfTI 轉換工具 - 整合 DICOM 下載功能"
 readme = "03_REFACTOR_MIGRATION_GUIDE.md"
 license = {text = "MIT"}
 authors = [
     {name = "sean", email = "team@dicom2nii.org"}
 ]
-keywords = ["dicom", "nifti", "medical-imaging", "neuroimaging", "mri", "ct"]
+keywords = ["dicom", "nifti", "medical-imaging", "neuroimaging", "mri", "ct", "pacs", "orthanc"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Healthcare Industry",
@@ -47,6 +47,8 @@ dependencies = [
     "tqdm>=4.64.0",
     # 結構化日誌 (遵循 .cursor 規則)
     "structlog>=22.0.0",
+    # TOML 配置支援 (Python 3.9/3.10 需要)
+    "tomli>=2.0.0;python_version<'3.11'",
 ]
 
 [project.optional-dependencies]
@@ -157,9 +159,10 @@ strict_equality = true
 [[tool.mypy.overrides]]
 module = [
     "dcm2niix.*",
-    "nibabel.*", 
+    "nibabel.*",
     "pydicom.*",
     "orjson.*",
+    "tomli.*",
 ]
 ignore_missing_imports = true
 

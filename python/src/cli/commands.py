@@ -9,6 +9,13 @@ from typing import Optional
 
 from src.core.config import Config
 from src.core.exceptions import ConfigurationError
+from src.download import (
+    DicomChecker,
+    DownloadConfig,
+    DownloadProcessor,
+    OrthancClient,
+)
+from src.download.config import parse_input_file
 from src.managers import ConvertManager, UploadManager
 from src.utils.reporting import generate_nifti_report, generate_study_report
 
@@ -264,3 +271,244 @@ class ReportCommand(BaseCommand):
 
         except Exception as e:
             raise ConfigurationError(f"報告生成命令失敗: {str(e)}") from e
+
+
+class DownloadCommand(BaseCommand):
+    """DICOM 下載命令"""
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        """添加 DICOM 下載的參數"""
+        parser.add_argument(
+            "--input",
+            dest="input",
+            type=str,
+            help="輸入檔案路徑（CSV 或 JSON 格式，包含 accession numbers）",
+        )
+        parser.add_argument(
+            "--accession",
+            dest="accession",
+            type=str,
+            nargs="+",
+            help="直接指定 accession numbers",
+        )
+        parser.add_argument(
+            "--output",
+            dest="output",
+            type=str,
+            required=True,
+            help="輸出目錄路徑",
+        )
+        parser.add_argument(
+            "--config",
+            dest="config",
+            type=str,
+            help="配置檔案路徑（TOML 格式）",
+        )
+        parser.add_argument(
+            "--url",
+            dest="url",
+            type=str,
+            help="Orthanc 伺服器 URL",
+        )
+        parser.add_argument(
+            "--username",
+            dest="username",
+            type=str,
+            help="Orthanc 使用者名稱",
+        )
+        parser.add_argument(
+            "--password",
+            dest="password",
+            type=str,
+            help="Orthanc 密碼",
+        )
+        parser.add_argument(
+            "--modality",
+            dest="modality",
+            type=str,
+            help="遠端 modality 名稱",
+        )
+        parser.add_argument(
+            "--target",
+            dest="target",
+            type=str,
+            help="目標 AET",
+        )
+        parser.add_argument(
+            "--concurrency",
+            dest="concurrency",
+            type=int,
+            help="並行下載數量",
+        )
+        parser.add_argument(
+            "--download-all",
+            dest="download_all",
+            action="store_true",
+            help="下載所有系列（跳過過濾）",
+        )
+        parser.add_argument(
+            "--local",
+            dest="local",
+            action="store_true",
+            help="從本地 Orthanc 下載（不使用 C-MOVE）",
+        )
+        parser.add_argument(
+            "--no-progress",
+            dest="no_progress",
+            action="store_true",
+            help="不顯示進度條",
+        )
+
+    def handle(self, args: argparse.Namespace) -> None:
+        """處理 DICOM 下載命令"""
+        try:
+            # 載入配置
+            if args.config:
+                config_path = Path(args.config)
+                if not config_path.exists():
+                    raise ConfigurationError(f"配置檔案不存在: {args.config}")
+                config = DownloadConfig.from_toml(config_path)
+            else:
+                config = DownloadConfig()
+
+            # 覆蓋配置
+            if args.url:
+                config.orthanc_url = args.url
+            if args.username:
+                config.username = args.username
+            if args.password:
+                config.password = args.password
+            if args.modality:
+                config.modality = args.modality
+            if args.target:
+                config.target_aet = args.target
+            if args.concurrency:
+                config.concurrency = args.concurrency
+            if args.download_all:
+                config.analysis.download_all = True
+
+            # 獲取 accession numbers
+            accession_numbers: list[str] = []
+
+            if args.accession:
+                accession_numbers.extend(args.accession)
+
+            if args.input:
+                input_path = Path(args.input)
+                if not input_path.exists():
+                    raise ConfigurationError(f"輸入檔案不存在: {args.input}")
+                accession_numbers.extend(parse_input_file(input_path))
+
+            if not accession_numbers:
+                raise ConfigurationError(
+                    "請提供 accession numbers（--input 或 --accession）"
+                )
+
+            # 驗證輸出路徑
+            output_path = Path(args.output)
+            output_path.mkdir(parents=True, exist_ok=True)
+            config.output_dir = output_path
+
+            # 建立處理器並執行
+            processor = DownloadProcessor(config)
+
+            print(f"開始下載 {len(accession_numbers)} 個研究...")
+            results = processor.process_batch(
+                accession_numbers=accession_numbers,
+                output_dir=output_path,
+                use_remote=not args.local,
+                show_progress=not args.no_progress,
+            )
+
+            # 寫入報告
+            processor.write_reports(output_path)
+
+            # 顯示摘要
+            summary = processor.get_summary()
+            print("\n下載摘要:")
+            print(f"  總數: {summary['total']}")
+            print(f"  成功: {summary['success']}")
+            print(f"  部分成功: {summary['partial']}")
+            print(f"  失敗: {summary['failed']}")
+            print(f"  下載系列數: {summary['total_downloaded']}")
+
+        except Exception as e:
+            raise ConfigurationError(f"DICOM 下載命令失敗: {str(e)}") from e
+
+
+class CheckCommand(BaseCommand):
+    """DICOM 檢查命令"""
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        """添加 DICOM 檢查的參數"""
+        parser.add_argument(
+            "--input",
+            dest="input",
+            type=str,
+            required=True,
+            help="輸入目錄路徑（包含 DICOM 研究）",
+        )
+        parser.add_argument(
+            "--output",
+            dest="output",
+            type=str,
+            help="報告輸出路徑",
+        )
+        parser.add_argument(
+            "--fix",
+            dest="fix",
+            action="store_true",
+            help="自動修復發現的問題",
+        )
+        parser.add_argument(
+            "--format",
+            dest="format",
+            choices=["json", "csv"],
+            default="json",
+            help="報告格式 (預設: json)",
+        )
+
+    def handle(self, args: argparse.Namespace) -> None:
+        """處理 DICOM 檢查命令"""
+        try:
+            # 驗證輸入路徑
+            input_path = self.validate_path(args.input, required=True, must_exist=True)
+
+            # 建立檢查器
+            checker = DicomChecker(dry_run=not args.fix)
+
+            print(f"檢查目錄: {input_path}")
+            result = checker.check_directory(input_path)
+
+            print(f"\n檢查結果:")
+            print(f"  研究數: {len(result.study_results)}")
+            print(f"  問題數: {result.total_issues}")
+            print(f"  建議操作數: {result.total_actions}")
+
+            # 如果有問題，顯示詳細資訊
+            if result.total_issues > 0:
+                print("\n發現的問題:")
+                for study_result in result.study_results:
+                    if study_result.has_issues:
+                        print(f"  {study_result.accession_number}:")
+                        for series_result in study_result.series_results:
+                            if series_result.issue_found:
+                                print(
+                                    f"    - {series_result.series_description}: "
+                                    f"{series_result.issue_type}"
+                                )
+
+            # 修復問題
+            if args.fix and result.total_issues > 0:
+                print("\n正在修復問題...")
+                action_count = checker.fix_issues()
+                print(f"已執行 {action_count} 個操作")
+
+            # 寫入報告
+            if args.output:
+                output_path = Path(args.output)
+                checker.write_report(output_path, format=args.format)
+                print(f"\n報告已寫入: {output_path}")
+
+        except Exception as e:
+            raise ConfigurationError(f"DICOM 檢查命令失敗: {str(e)}") from e

@@ -11,6 +11,11 @@ from .perfusion import (
     ASLProcessingStrategy,
     DSCProcessingStrategy,
 )
+from .postprocess import (
+    DicomMetadataExtractor,
+    DicomPostProcessManager,
+    DicomValidationStrategy,
+)
 from .special import (
     ESWANProcessingStrategy,
     MRABrainProcessingStrategy,
@@ -48,4 +53,8 @@ __all__ = [
     "CVRProcessingStrategy",
     "RestingProcessingStrategy",
     "DTIProcessingStrategy",
+    # Postprocess
+    "DicomPostProcessManager",
+    "DicomMetadataExtractor",
+    "DicomValidationStrategy",
 ]

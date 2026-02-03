@@ -8,7 +8,9 @@ import sys
 from ..core.exceptions import ConfigurationError, Dicom2NiiError
 from .commands import (
     BaseCommand,
+    CheckCommand,
     DicomToNiftiCommand,
+    DownloadCommand,
     NiftiToDicomCommand,
     ReportCommand,
     UploadCommand,
@@ -34,6 +36,12 @@ def create_parser() -> argparse.ArgumentParser:
 
   # 生成報告
   python -m src.cli.main report --input /path/to/data --type both
+
+  # 從 Orthanc 下載 DICOM
+  python -m src.cli.main download --input accessions.csv --output /path/to/output
+
+  # 檢查 DICOM 結構
+  python -m src.cli.main check --input /path/to/dicom --fix
         """,
     )
 
@@ -46,6 +54,8 @@ def create_parser() -> argparse.ArgumentParser:
         "nifti2dicom": NiftiToDicomCommand,
         "upload": UploadCommand,
         "report": ReportCommand,
+        "download": DownloadCommand,
+        "check": CheckCommand,
     }
 
     for command_name, command_class in commands.items():
