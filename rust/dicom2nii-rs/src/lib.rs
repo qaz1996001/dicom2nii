@@ -11,6 +11,14 @@ pub mod nifti;
 pub mod strategies;
 pub mod utils;
 
+// Python bindings (feature-gated)
+#[cfg(feature = "python")]
+pub mod python;
+
+// Node.js bindings (feature-gated)
+#[cfg(feature = "node")]
+pub mod node;
+
 // Re-export commonly used types
 pub use config::{
     ContrastEnum, ImageOrientationEnum, MRSeriesRenameEnum, ModalityEnum, T1SeriesRenameEnum,

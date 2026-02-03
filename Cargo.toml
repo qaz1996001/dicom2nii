@@ -71,6 +71,9 @@ napi-derive = "2.16"
 # Async runtime (for Node.js bindings)
 tokio = { version = "1.0", features = ["rt", "rt-multi-thread"] }
 
+# Async utilities
+futures = "0.3"
+
 # Testing
 tempfile = "3.10"
 criterion = "0.5"

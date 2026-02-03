@@ -74,14 +74,19 @@ pyo3 = { workspace = true, optional = true }
 napi = { workspace = true, optional = true }
 napi-derive = { workspace = true, optional = true }
 
-# Async runtime (for Node.js bindings)
+# Async runtime (for Node.js bindings and download feature)
 tokio = { workspace = true, optional = true }
+
+# Download feature dependencies
+dicom-download = { path = "../dicom-download", optional = true }
+futures = { version = "0.3", optional = true }
 
 [features]
 default = []
 python = ["pyo3"]
 node = ["napi", "napi-derive", "tokio"]
-full = ["python", "node"]
+download = ["dicom-download", "tokio", "futures"]
+full = ["python", "node", "download"]
 
 [dev-dependencies]
 tempfile.workspace = true

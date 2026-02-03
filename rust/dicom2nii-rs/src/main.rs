@@ -33,5 +33,9 @@ fn main() -> Result<()> {
         Commands::Pipeline(args) => dicom2nii::cli::commands::pipeline(args),
         Commands::Info(args) => dicom2nii::cli::commands::info(args),
         Commands::List(args) => dicom2nii::cli::commands::list(args),
+        #[cfg(feature = "download")]
+        Commands::Download(args) => dicom2nii::cli::commands::download(*args),
+        #[cfg(feature = "download")]
+        Commands::Check(args) => dicom2nii::cli::commands::check(*args),
     }
 }
