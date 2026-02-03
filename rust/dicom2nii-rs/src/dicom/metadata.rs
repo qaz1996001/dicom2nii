@@ -52,6 +52,17 @@ pub struct DicomMetadata {
 
     // Vendor-specific
     pub manufacturer_model: Option<String>,
+
+    // SWAN-specific private tag (0x43, 0x102F) for SWANPHASE detection
+    pub swan_phase_tag: Option<i32>,
+
+    // ASL/DSC specific fields
+    /// Conversion Type (0x08, 0x64) - used for ASL COLOR detection
+    pub conversion_type: Option<String>,
+    /// Functional Processing Name (0x51, 0x1002) - used for CBF/rCBF/rCBV/MTT detection
+    pub functional_processing_name: Option<String>,
+    /// ASL Technique (0x43, 0x10A4) - GE private tag for ASL detection
+    pub asl_technique: Option<String>,
 }
 
 impl DicomMetadata {
@@ -97,6 +108,14 @@ impl DicomMetadata {
 
             // Vendor-specific
             manufacturer_model: get_string(obj, tags::MANUFACTURER_MODEL_NAME),
+
+            // SWAN-specific private tag (0x43, 0x102F) for SWANPHASE detection
+            swan_phase_tag: get_i32_by_tag(obj, 0x0043, 0x102F),
+
+            // ASL/DSC specific fields
+            conversion_type: get_string(obj, tags::CONVERSION_TYPE),
+            functional_processing_name: get_string_by_tag(obj, 0x0051, 0x1002),
+            asl_technique: get_string_by_tag(obj, 0x0043, 0x10A4),
         })
     }
 
@@ -229,6 +248,77 @@ impl DicomMetadata {
                 upper.contains("BRAVO") || upper.contains("FSPGR") || upper.contains("EFGRE3D")
             })
             .unwrap_or(false)
+    }
+
+    /// Check if ASL sequence by pulse_sequence_name (0x19, 0x109C)
+    /// Python: checks if pulse_sequence_name == "ASL"
+    pub fn is_asl_by_pulse_sequence(&self) -> bool {
+        self.pulse_sequence_name
+            .as_ref()
+            .map(|s| s.eq_ignore_ascii_case("ASL"))
+            .unwrap_or(false)
+    }
+
+    /// Check if ASL by technique tag (0x43, 0x10A4)
+    /// Python: checks if asl_technique contains "ASL"
+    pub fn is_asl_by_technique(&self) -> bool {
+        self.asl_technique
+            .as_ref()
+            .map(|s| s.to_uppercase().contains("ASL"))
+            .unwrap_or(false)
+    }
+
+    /// Check if this is a color map by Conversion Type (0x08, 0x64)
+    /// Python: if conversion_type exists, return COLOR
+    pub fn has_conversion_type(&self) -> bool {
+        self.conversion_type.is_some()
+    }
+
+    /// Get functional processing name for DSC/ASL maps
+    /// Returns: CBF, rCBF, rCBV, MTT, etc.
+    pub fn get_functional_processing_name(&self) -> Option<&str> {
+        self.functional_processing_name.as_deref()
+    }
+
+    /// Check if image type contains SCREEN SAVE (for MR360 ASL detection)
+    pub fn is_screen_save(&self) -> bool {
+        self.image_type
+            .iter()
+            .any(|t| t.to_uppercase() == "SCREEN SAVE")
+    }
+
+    /// Check if MR360 manufacturer model
+    pub fn is_mr360(&self) -> bool {
+        self.manufacturer_model
+            .as_ref()
+            .map(|m| m.contains("MR360"))
+            .unwrap_or(false)
+    }
+
+    /// Get repetition time as string for exact matching (Python behavior)
+    pub fn get_tr_string(&self) -> Option<String> {
+        self.repetition_time.map(|tr| format!("{}", tr as i32))
+    }
+
+    /// Check if MR Acquisition Type is 2D
+    pub fn is_2d_acquisition(&self) -> bool {
+        self.mr_acquisition_type
+            .as_ref()
+            .map(|t| t == "2D")
+            .unwrap_or(false)
+    }
+
+    /// Check if MR Acquisition Type is 3D
+    pub fn is_3d_acquisition(&self) -> bool {
+        self.mr_acquisition_type
+            .as_ref()
+            .map(|t| t == "3D")
+            .unwrap_or(false)
+    }
+
+    /// Check if MR Acquisition Type is NULL (not present)
+    pub fn is_null_acquisition(&self) -> bool {
+        self.mr_acquisition_type.is_none()
     }
 
     /// Generate study folder name

@@ -23,6 +23,18 @@ pub struct SeriesOrganizer {
     use_series_subfolder: bool,
 }
 
+/// Result of organizing a single file with detailed info
+#[derive(Debug)]
+pub enum OrganizeFileResult {
+    /// Successfully organized
+    Organized {
+        destination: PathBuf,
+        series_name: String,
+    },
+    /// Skipped (not matched or intentionally skipped)
+    Skipped { reason: String },
+}
+
 impl SeriesOrganizer {
     /// Create a new series organizer
     pub fn new(strategy_registry: Arc<StrategyRegistry>) -> Self {
@@ -45,12 +57,24 @@ impl SeriesOrganizer {
         self
     }
 
-    /// Organize a single DICOM file
+    /// Organize a single DICOM file (simple API)
     pub fn organize_file(
         &self,
         source_path: impl AsRef<Path>,
         output_base: impl AsRef<Path>,
     ) -> Result<Option<PathBuf>> {
+        match self.organize_file_detailed(source_path, output_base)? {
+            OrganizeFileResult::Organized { destination, .. } => Ok(Some(destination)),
+            OrganizeFileResult::Skipped { .. } => Ok(None),
+        }
+    }
+
+    /// Organize a single DICOM file with detailed result
+    pub fn organize_file_detailed(
+        &self,
+        source_path: impl AsRef<Path>,
+        output_base: impl AsRef<Path>,
+    ) -> Result<OrganizeFileResult> {
         let source_path = source_path.as_ref();
         let output_base = output_base.as_ref();
 
@@ -65,11 +89,16 @@ impl SeriesOrganizer {
             ProcessingResult::Matched { series_name, .. } => series_name,
             ProcessingResult::Skip { reason } => {
                 debug!("Skipping {:?}: {}", source_path, reason);
-                return Ok(None);
+                return Ok(OrganizeFileResult::Skipped {
+                    reason: format!("Skip: {}", reason),
+                });
             }
             ProcessingResult::NotMatched => {
-                debug!("No match for {:?}", source_path);
-                return Ok(None);
+                let series_desc = metadata.series_description.as_deref().unwrap_or("N/A");
+                debug!("No match for series_desc='{}' in {:?}", series_desc, source_path);
+                return Ok(OrganizeFileResult::Skipped {
+                    reason: format!("No match: series_desc='{}'", series_desc),
+                });
             }
         };
 
@@ -100,7 +129,10 @@ impl SeriesOrganizer {
 
         info!("Organized {:?} -> {:?}", source_path, output_path);
 
-        Ok(Some(output_path))
+        Ok(OrganizeFileResult::Organized {
+            destination: output_path,
+            series_name,
+        })
     }
 
     /// Organize multiple DICOM files
@@ -113,18 +145,43 @@ impl SeriesOrganizer {
         let mut result = OrganizeResult::default();
 
         for path in source_paths {
-            match self.organize_file(path, output_base) {
-                Ok(Some(output)) => {
-                    result.organized.push(output);
+            match self.organize_file_detailed(path, output_base) {
+                Ok(OrganizeFileResult::Organized {
+                    destination,
+                    series_name,
+                }) => {
+                    result.entries.push(OrganizeEntry {
+                        source: path.clone(),
+                        status: OrganizeStatus::Organized,
+                        destination: Some(destination.clone()),
+                        series_name: Some(series_name),
+                        reason: None,
+                    });
+                    result.organized.push(destination);
                     result.success_count += 1;
                 }
-                Ok(None) => {
+                Ok(OrganizeFileResult::Skipped { reason }) => {
+                    result.entries.push(OrganizeEntry {
+                        source: path.clone(),
+                        status: OrganizeStatus::Skipped,
+                        destination: None,
+                        series_name: None,
+                        reason: Some(reason),
+                    });
                     result.skipped.push(path.clone());
                     result.skip_count += 1;
                 }
                 Err(e) => {
-                    warn!("Failed to organize {:?}: {}", path, e);
-                    result.failed.push((path.clone(), e.to_string()));
+                    let error_msg = e.to_string();
+                    result.entries.push(OrganizeEntry {
+                        source: path.clone(),
+                        status: OrganizeStatus::Failed,
+                        destination: None,
+                        series_name: None,
+                        reason: Some(error_msg.clone()),
+                    });
+                    warn!("Failed to organize {:?}: {}", path, error_msg);
+                    result.failed.push((path.clone(), error_msg));
                     result.fail_count += 1;
                 }
             }
@@ -160,6 +217,39 @@ impl SeriesOrganizer {
     }
 }
 
+/// A single file organization entry with detailed information
+#[derive(Debug, Clone)]
+pub struct OrganizeEntry {
+    /// Source file path
+    pub source: PathBuf,
+    /// Status: Organized, Skipped, or Failed
+    pub status: OrganizeStatus,
+    /// Destination path (for organized files)
+    pub destination: Option<PathBuf>,
+    /// Series name (for organized files)
+    pub series_name: Option<String>,
+    /// Reason (for skipped files) or error message (for failed files)
+    pub reason: Option<String>,
+}
+
+/// Status of a file organization
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrganizeStatus {
+    Organized,
+    Skipped,
+    Failed,
+}
+
+impl std::fmt::Display for OrganizeStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OrganizeStatus::Organized => write!(f, "Organized"),
+            OrganizeStatus::Skipped => write!(f, "Skipped"),
+            OrganizeStatus::Failed => write!(f, "Failed"),
+        }
+    }
+}
+
 /// Result of organizing multiple files
 #[derive(Debug, Default)]
 pub struct OrganizeResult {
@@ -175,6 +265,8 @@ pub struct OrganizeResult {
     pub skip_count: usize,
     /// Fail count
     pub fail_count: usize,
+    /// Detailed entries for CSV export
+    pub entries: Vec<OrganizeEntry>,
 }
 
 #[cfg(test)]

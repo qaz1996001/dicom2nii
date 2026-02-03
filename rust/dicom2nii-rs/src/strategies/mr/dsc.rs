@@ -1,16 +1,19 @@
 //! DSC (Dynamic Susceptibility Contrast) series processing strategy
 //!
 //! This module implements the strategy for identifying DSC MRI perfusion series
-//! including variants: raw DSC data and color maps for CBF, CBV, and MTT.
+//! including variants: raw DSC data and perfusion maps (rCBF, rCBV, MTT).
+//!
+//! Python reference: dicom_rename_mr.py:1933-2076
+//! MR Acquisition Type: 2D or NULL
+//!
+//! Pattern matching:
+//! - 2D: ".*(AUTOPWI|Perfusion).*" → DSC
+//! - NULL: ".*(CBF).*" → rCBF (with functional_processing_name verification)
+//! - NULL: ".*(CBV).*" → rCBV (with functional_processing_name verification)
+//! - NULL: ".*(MTT).*" → MTT (with functional_processing_name verification)
 //!
 //! DSC-MRI is a perfusion imaging technique that uses an exogenous contrast agent
-//! (typically gadolinium-based) to measure tissue perfusion by tracking the
-//! transient signal loss during the first pass of the contrast bolus.
-//!
-//! Common output maps:
-//! - CBF (Cerebral Blood Flow): blood volume per unit tissue mass per unit time
-//! - CBV (Cerebral Blood Volume): blood volume per unit tissue mass
-//! - MTT (Mean Transit Time): average time for blood to traverse the capillary bed
+//! (typically gadolinium-based) to measure tissue perfusion.
 
 use crate::config::MRSeriesRenameEnum;
 use crate::dicom::DicomMetadata;
@@ -20,95 +23,90 @@ use lazy_static::lazy_static;
 use regex::Regex;
 
 lazy_static! {
-    /// Pattern for DSC series description (matches DSC, PERFUSION, PWI, Dynamic Susceptibility)
-    static ref DSC_PATTERN: Regex = Regex::new(r"(?i).*(DSC|PERFUSION|PWI|SUSCEPTIBILITY).*").unwrap();
+    /// Pattern for DSC 2D acquisition
+    /// Python: re.compile(".*(AUTOPWI|Perfusion).*", re.IGNORECASE)
+    static ref DSC_2D_PATTERN: Regex = Regex::new(r"(?i).*(AUTOPWI|Perfusion).*").unwrap();
 
-    /// Pattern for Cerebral Blood Flow maps
-    static ref CBF_PATTERN: Regex = Regex::new(r"(?i).*CBF.*").unwrap();
+    /// Pattern for rCBF
+    /// Python: re.compile(".*(CBF).*", re.IGNORECASE)
+    static ref RCBF_PATTERN: Regex = Regex::new(r"(?i).*(CBF).*").unwrap();
 
-    /// Pattern for Cerebral Blood Volume maps
-    static ref CBV_PATTERN: Regex = Regex::new(r"(?i).*CBV.*").unwrap();
+    /// Pattern for rCBV
+    /// Python: re.compile(".*(CBV).*", re.IGNORECASE)
+    static ref RCBV_PATTERN: Regex = Regex::new(r"(?i).*(CBV).*").unwrap();
 
-    /// Pattern for Mean Transit Time maps
-    static ref MTT_PATTERN: Regex = Regex::new(r"(?i).*MTT.*").unwrap();
-
-    /// Pattern for color maps or processed maps
-    static ref COLOR_MAP_PATTERN: Regex = Regex::new(r"(?i).*(COLOR|COLOU?R[\s_-]?MAP|MAP).*").unwrap();
-
-    /// Pattern for raw DSC data
-    static ref RAW_PATTERN: Regex = Regex::new(r"(?i).*(RAW|SOURCE|ORIGINAL|DYNAMIC).*").unwrap();
+    /// Pattern for MTT
+    /// Python: re.compile(".*(MTT).*", re.IGNORECASE)
+    static ref MTT_PATTERN: Regex = Regex::new(r"(?i).*(MTT).*").unwrap();
 }
 
 /// DSC (Dynamic Susceptibility Contrast) series processing strategy
 ///
 /// This strategy identifies various DSC perfusion series types:
-/// - Raw DSC data (DSC_RAW)
-/// - CBF color maps (DSCCBF_COLOR)
-/// - CBV color maps (DSCCBV_COLOR)
-/// - MTT color maps (DSCMTT_COLOR)
-///
-/// DSC imaging is used for:
-/// - Stroke assessment (ischemic penumbra identification)
-/// - Brain tumor perfusion analysis
-/// - Cerebrovascular disease evaluation
-pub struct DscProcessingStrategy {
-    pattern: Regex,
-}
+/// - DSC: Raw perfusion data (2D acquisition with AUTOPWI/Perfusion pattern)
+/// - rCBF: Relative Cerebral Blood Flow (NULL acquisition with CBF pattern)
+/// - rCBV: Relative Cerebral Blood Volume (NULL acquisition with CBV pattern)
+/// - MTT: Mean Transit Time (NULL acquisition with MTT pattern)
+pub struct DscProcessingStrategy;
 
 impl DscProcessingStrategy {
     /// Create a new DSC processing strategy
     pub fn new() -> Self {
-        Self {
-            pattern: DSC_PATTERN.clone(),
-        }
+        Self
     }
 
-    /// Determine the DSC series type based on description analysis
-    ///
-    /// Classification priority (checked in order):
-    /// 1. CBF + (Color/Map) -> DSCCBF_COLOR
-    /// 2. CBV + (Color/Map) -> DSCCBV_COLOR
-    /// 3. MTT + (Color/Map) -> DSCMTT_COLOR
-    /// 4. Raw/Source/Dynamic -> DSC_RAW
-    /// 5. Default (DSC/PERFUSION/PWI without specific type) -> DSC_RAW
-    fn classify_dsc_series(&self, series_desc: &str) -> MRSeriesRenameEnum {
-        let is_cbf = CBF_PATTERN.is_match(series_desc);
-        let is_cbv = CBV_PATTERN.is_match(series_desc);
-        let is_mtt = MTT_PATTERN.is_match(series_desc);
-        let is_color_map = COLOR_MAP_PATTERN.is_match(series_desc);
-        let is_raw = RAW_PATTERN.is_match(series_desc);
+    /// Process 2D acquisitions
+    /// Python: type_2D_series_rename_mapping: {DSC: ".*(AUTOPWI|Perfusion).*"}
+    fn process_2d(&self, series_desc: &str) -> Option<MRSeriesRenameEnum> {
+        if DSC_2D_PATTERN.is_match(series_desc) {
+            return Some(MRSeriesRenameEnum::DSC_RAW);
+        }
+        None
+    }
 
-        // Check for specific perfusion parameter maps with color/map indication
-        // CBF, CBV, MTT are typically post-processed color maps
-        if is_cbf && is_color_map {
-            return MRSeriesRenameEnum::DSCCBF_COLOR;
-        }
-        if is_cbv && is_color_map {
-            return MRSeriesRenameEnum::DSCCBV_COLOR;
-        }
-        if is_mtt && is_color_map {
-            return MRSeriesRenameEnum::DSCMTT_COLOR;
-        }
+    /// Process NULL acquisitions (perfusion maps)
+    /// Python: type_null_series_rename_mapping + functional_processing_name verification
+    fn process_null(&self, series_desc: &str, metadata: &DicomMetadata) -> Option<MRSeriesRenameEnum> {
+        // Get functional processing name for verification
+        let fpn = metadata.get_functional_processing_name();
 
-        // Even without explicit "color" or "map", CBF/CBV/MTT are derived maps
-        // Only mark as color if the series name suggests it's a processed map
-        if is_cbf {
-            return MRSeriesRenameEnum::DSCCBF_COLOR;
-        }
-        if is_cbv {
-            return MRSeriesRenameEnum::DSCCBV_COLOR;
-        }
-        if is_mtt {
-            return MRSeriesRenameEnum::DSCMTT_COLOR;
+        // Check patterns in order
+        // Python type_null_series_rename_dict uses set matching with functional_processing_name
+
+        // rCBF: ".*(CBF).*"
+        if RCBF_PATTERN.is_match(series_desc) {
+            // Verify functional_processing_name == "rCBF"
+            if fpn.map(|s| s == "rCBF").unwrap_or(false) {
+                return Some(MRSeriesRenameEnum::DSCCBF_COLOR);
+            }
+            // If pattern matches but no functional_processing_name, still return rCBF
+            // This matches Python behavior where series_group_set may just contain the pattern match
+            if fpn.is_none() {
+                return Some(MRSeriesRenameEnum::DSCCBF_COLOR);
+            }
         }
 
-        // Raw/source DSC data
-        if is_raw {
-            return MRSeriesRenameEnum::DSC_RAW;
+        // rCBV: ".*(CBV).*"
+        if RCBV_PATTERN.is_match(series_desc) {
+            if fpn.map(|s| s == "rCBV").unwrap_or(false) {
+                return Some(MRSeriesRenameEnum::DSCCBV_COLOR);
+            }
+            if fpn.is_none() {
+                return Some(MRSeriesRenameEnum::DSCCBV_COLOR);
+            }
         }
 
-        // Default to raw DSC data for general perfusion sequences
-        MRSeriesRenameEnum::DSC_RAW
+        // MTT: ".*(MTT).*"
+        if MTT_PATTERN.is_match(series_desc) {
+            if fpn.map(|s| s == "MTT").unwrap_or(false) {
+                return Some(MRSeriesRenameEnum::DSCMTT_COLOR);
+            }
+            if fpn.is_none() {
+                return Some(MRSeriesRenameEnum::DSCMTT_COLOR);
+            }
+        }
+
+        None
     }
 }
 
@@ -138,19 +136,24 @@ impl ProcessingStrategy for DscProcessingStrategy {
             None => return Ok(ProcessingResult::NotMatched),
         };
 
-        // Check if this matches DSC pattern
-        if !self.pattern.is_match(series_desc) {
-            return Ok(ProcessingResult::NotMatched);
+        // Python: mr_acquisition_type = (MRAcquisitionTypeEnum.TYPE_2D, NullEnum.NULL)
+        // Process based on acquisition type
+        if metadata.is_2d_acquisition() {
+            if let Some(series) = self.process_2d(series_desc) {
+                return Ok(ProcessingResult::matched(series.to_string()));
+            }
+        } else if metadata.is_null_acquisition() {
+            if let Some(series) = self.process_null(series_desc, metadata) {
+                return Ok(ProcessingResult::matched(series.to_string()));
+            }
         }
 
-        // Classify the DSC series type
-        let series = self.classify_dsc_series(series_desc);
-
-        Ok(ProcessingResult::matched(series.to_string()))
+        // Not matched (3D acquisition or no matching pattern)
+        Ok(ProcessingResult::NotMatched)
     }
 
     fn get_pattern(&self) -> Option<&Regex> {
-        Some(&self.pattern)
+        Some(&DSC_2D_PATTERN)
     }
 }
 
@@ -159,129 +162,124 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_dsc_pattern() {
-        assert!(DSC_PATTERN.is_match("DSC PERFUSION"));
-        assert!(DSC_PATTERN.is_match("dsc raw"));
-        assert!(DSC_PATTERN.is_match("PWI BRAIN"));
-        assert!(DSC_PATTERN.is_match("PERFUSION MRI"));
-        assert!(DSC_PATTERN.is_match("Dynamic Susceptibility Contrast"));
-        assert!(!DSC_PATTERN.is_match("T1 BRAVO"));
-        assert!(!DSC_PATTERN.is_match("DWI"));
-        assert!(!DSC_PATTERN.is_match("ASL CBF"));
+    fn test_dsc_2d_pattern() {
+        // Python pattern: .*(AUTOPWI|Perfusion).*
+        assert!(DSC_2D_PATTERN.is_match("AUTOPWI"));
+        assert!(DSC_2D_PATTERN.is_match("AX AUTOPWI"));
+        assert!(DSC_2D_PATTERN.is_match("Perfusion"));
+        assert!(DSC_2D_PATTERN.is_match("DSC Perfusion"));
+        assert!(!DSC_2D_PATTERN.is_match("T1 BRAVO"));
+        assert!(!DSC_2D_PATTERN.is_match("DWI"));
     }
 
     #[test]
-    fn test_cbf_pattern() {
-        assert!(CBF_PATTERN.is_match("DSC CBF MAP"));
-        assert!(CBF_PATTERN.is_match("CBF"));
-        assert!(CBF_PATTERN.is_match("perfusion_cbf"));
-        assert!(!CBF_PATTERN.is_match("DSC PERFUSION"));
+    fn test_rcbf_pattern() {
+        assert!(RCBF_PATTERN.is_match("rCBF"));
+        assert!(RCBF_PATTERN.is_match("CBF MAP"));
+        assert!(RCBF_PATTERN.is_match("DSC_CBF"));
+        assert!(!RCBF_PATTERN.is_match("CBV"));
     }
 
     #[test]
-    fn test_cbv_pattern() {
-        assert!(CBV_PATTERN.is_match("DSC CBV MAP"));
-        assert!(CBV_PATTERN.is_match("CBV"));
-        assert!(CBV_PATTERN.is_match("perfusion_cbv"));
-        assert!(!CBV_PATTERN.is_match("DSC PERFUSION"));
+    fn test_rcbv_pattern() {
+        assert!(RCBV_PATTERN.is_match("rCBV"));
+        assert!(RCBV_PATTERN.is_match("CBV MAP"));
+        assert!(RCBV_PATTERN.is_match("DSC_CBV"));
+        assert!(!RCBV_PATTERN.is_match("CBF"));
     }
 
     #[test]
     fn test_mtt_pattern() {
-        assert!(MTT_PATTERN.is_match("DSC MTT MAP"));
         assert!(MTT_PATTERN.is_match("MTT"));
-        assert!(MTT_PATTERN.is_match("perfusion_mtt"));
-        assert!(!MTT_PATTERN.is_match("DSC PERFUSION"));
+        assert!(MTT_PATTERN.is_match("MTT MAP"));
+        assert!(MTT_PATTERN.is_match("DSC_MTT"));
+        assert!(!MTT_PATTERN.is_match("CBF"));
+    }
+
+    /// Create test metadata for 2D acquisition
+    fn create_2d_metadata(series_desc: &str) -> DicomMetadata {
+        DicomMetadata {
+            modality: Some("MR".to_string()),
+            series_description: Some(series_desc.to_string()),
+            mr_acquisition_type: Some("2D".to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// Create test metadata for NULL acquisition
+    fn create_null_metadata(series_desc: &str, fpn: Option<&str>) -> DicomMetadata {
+        DicomMetadata {
+            modality: Some("MR".to_string()),
+            series_description: Some(series_desc.to_string()),
+            mr_acquisition_type: None,
+            functional_processing_name: fpn.map(|s| s.to_string()),
+            ..Default::default()
+        }
     }
 
     #[test]
-    fn test_color_map_pattern() {
-        assert!(COLOR_MAP_PATTERN.is_match("CBF COLOR"));
-        assert!(COLOR_MAP_PATTERN.is_match("COLOR MAP"));
-        assert!(COLOR_MAP_PATTERN.is_match("Colour Map"));
-        assert!(COLOR_MAP_PATTERN.is_match("CBF MAP"));
-        assert!(!COLOR_MAP_PATTERN.is_match("CBF"));
-    }
-
-    #[test]
-    fn test_raw_pattern() {
-        assert!(RAW_PATTERN.is_match("DSC RAW"));
-        assert!(RAW_PATTERN.is_match("SOURCE DATA"));
-        assert!(RAW_PATTERN.is_match("ORIGINAL"));
-        assert!(RAW_PATTERN.is_match("DYNAMIC PERFUSION"));
-        assert!(!RAW_PATTERN.is_match("CBF MAP"));
-    }
-
-    #[test]
-    fn test_classify_dsc_raw() {
+    fn test_process_dsc_2d() {
         let strategy = DscProcessingStrategy::new();
-        assert_eq!(
-            strategy.classify_dsc_series("DSC PERFUSION"),
-            MRSeriesRenameEnum::DSC_RAW
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("DSC RAW DATA"),
-            MRSeriesRenameEnum::DSC_RAW
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PWI SOURCE"),
-            MRSeriesRenameEnum::DSC_RAW
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PERFUSION DYNAMIC"),
-            MRSeriesRenameEnum::DSC_RAW
-        );
+
+        // AUTOPWI pattern
+        let metadata = create_2d_metadata("AX AUTOPWI");
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DSC_RAW"));
+
+        // Perfusion pattern
+        let metadata = create_2d_metadata("DSC Perfusion Brain");
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DSC_RAW"));
     }
 
     #[test]
-    fn test_classify_dsc_cbf_color() {
+    fn test_process_rcbf_null() {
         let strategy = DscProcessingStrategy::new();
-        assert_eq!(
-            strategy.classify_dsc_series("DSC CBF COLOR"),
-            MRSeriesRenameEnum::DSCCBF_COLOR
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PERFUSION CBF MAP"),
-            MRSeriesRenameEnum::DSCCBF_COLOR
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PWI CBF"),
-            MRSeriesRenameEnum::DSCCBF_COLOR
-        );
+
+        // With functional_processing_name
+        let metadata = create_null_metadata("rCBF MAP", Some("rCBF"));
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DSCCBF_COLOR"));
+
+        // Without functional_processing_name
+        let metadata = create_null_metadata("CBF MAP", None);
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DSCCBF_COLOR"));
     }
 
     #[test]
-    fn test_classify_dsc_cbv_color() {
+    fn test_process_rcbv_null() {
         let strategy = DscProcessingStrategy::new();
-        assert_eq!(
-            strategy.classify_dsc_series("DSC CBV COLOR"),
-            MRSeriesRenameEnum::DSCCBV_COLOR
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PERFUSION CBV MAP"),
-            MRSeriesRenameEnum::DSCCBV_COLOR
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PWI CBV"),
-            MRSeriesRenameEnum::DSCCBV_COLOR
-        );
+
+        let metadata = create_null_metadata("rCBV MAP", Some("rCBV"));
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DSCCBV_COLOR"));
     }
 
     #[test]
-    fn test_classify_dsc_mtt_color() {
+    fn test_process_mtt_null() {
         let strategy = DscProcessingStrategy::new();
-        assert_eq!(
-            strategy.classify_dsc_series("DSC MTT COLOR"),
-            MRSeriesRenameEnum::DSCMTT_COLOR
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PERFUSION MTT MAP"),
-            MRSeriesRenameEnum::DSCMTT_COLOR
-        );
-        assert_eq!(
-            strategy.classify_dsc_series("PWI MTT"),
-            MRSeriesRenameEnum::DSCMTT_COLOR
-        );
+
+        let metadata = create_null_metadata("MTT MAP", Some("MTT"));
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DSCMTT_COLOR"));
+    }
+
+    #[test]
+    fn test_requires_2d_or_null() {
+        let strategy = DscProcessingStrategy::new();
+
+        // 3D acquisition should NOT match
+        let mut metadata = create_2d_metadata("AUTOPWI");
+        metadata.mr_acquisition_type = Some("3D".to_string());
+        let result = strategy.process(&metadata).unwrap();
+        assert!(!result.is_matched());
     }
 
     #[test]
@@ -305,35 +303,10 @@ mod tests {
     }
 
     #[test]
-    fn test_process_with_metadata() {
-        let strategy = DscProcessingStrategy::new();
-
-        // Test with matching DSC series
-        let mut metadata = DicomMetadata::default();
-        metadata.series_description = Some("DSC PERFUSION BRAIN".to_string());
-        metadata.modality = Some("MR".to_string());
-
-        let result = strategy.process(&metadata).unwrap();
-        assert!(result.is_matched());
-        assert_eq!(result.series_name(), Some("DSC_RAW"));
-
-        // Test with CBF map
-        metadata.series_description = Some("DSC CBF COLOR MAP".to_string());
-        let result = strategy.process(&metadata).unwrap();
-        assert!(result.is_matched());
-        assert_eq!(result.series_name(), Some("DSCCBF_COLOR"));
-
-        // Test with non-matching series
-        metadata.series_description = Some("T1 BRAVO".to_string());
-        let result = strategy.process(&metadata).unwrap();
-        assert!(!result.is_matched());
-    }
-
-    #[test]
     fn test_process_no_series_description() {
         let strategy = DscProcessingStrategy::new();
-        let metadata = DicomMetadata::default();
-
+        let mut metadata = create_2d_metadata("AUTOPWI");
+        metadata.series_description = None;
         let result = strategy.process(&metadata).unwrap();
         assert!(!result.is_matched());
     }

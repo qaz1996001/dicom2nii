@@ -127,10 +127,7 @@ impl NiftiConverter {
             let stdout = String::from_utf8_lossy(&output.stdout);
             warn!("dcm2niix stderr: {}", stderr);
             warn!("dcm2niix stdout: {}", stdout);
-            bail!(
-                "dcm2niix failed with exit code: {:?}",
-                output.status.code()
-            );
+            bail!("dcm2niix failed with exit code: {:?}", output.status.code());
         }
 
         // Find the generated NIfTI file
@@ -150,7 +147,10 @@ impl NiftiConverter {
         let nifti_files: Vec<_> = std::fs::read_dir(output_dir)?
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|p| p.extension().map_or(false, |ext| ext == "nii" || ext == "gz"))
+            .filter(|p| {
+                p.extension()
+                    .map_or(false, |ext| ext == "nii" || ext == "gz")
+            })
             .collect();
 
         if let Some(first_nifti) = nifti_files.first() {

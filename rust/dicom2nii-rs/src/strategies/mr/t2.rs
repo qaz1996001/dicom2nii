@@ -2,6 +2,10 @@
 //!
 //! This module implements the strategy for identifying T2-weighted MRI series
 //! including variants: T2, T2CE, T2FLAIR, T2CUBE, T2FLAIRCUBE, etc.
+//!
+//! Python reference: dicom_rename_mr.py:1276-1280
+//! FLAIR detection: Check series_description for "FLAIR" pattern first,
+//! then fall back to TR/TE threshold method.
 
 use crate::config::{ContrastEnum, ImageOrientationEnum, MRAcquisitionType, T2SeriesRenameEnum};
 use crate::dicom::DicomMetadata;
@@ -14,6 +18,10 @@ use std::collections::HashMap;
 lazy_static! {
     /// Pattern for T2 series description
     static ref T2_PATTERN: Regex = Regex::new(r"(?i).*(T2).*").unwrap();
+
+    /// Pattern for FLAIR in series description (Python: re.compile("(FLAIR)", re.IGNORECASE))
+    /// Python checks series_description for FLAIR before using TR/TE thresholds
+    static ref FLAIR_PATTERN: Regex = Regex::new(r"(?i)(FLAIR)").unwrap();
 
     /// 2D T2 series mapping
     static ref T2_2D_MAP: HashMap<T2Key, T2SeriesRenameEnum> = {
@@ -128,6 +136,17 @@ impl T2ProcessingStrategy {
             pattern: T2_PATTERN.clone(),
         }
     }
+
+    /// Check if series description contains FLAIR
+    ///
+    /// Python reference: dicom_rename_mr.py:1278
+    /// `SeriesEnum.FLAIR: re.compile("(FLAIR)", re.IGNORECASE)`
+    ///
+    /// Python checks series_description for FLAIR pattern first,
+    /// before using TR/TE threshold method (is_t2_flair).
+    fn is_flair_from_description(series_desc: &str) -> bool {
+        FLAIR_PATTERN.is_match(series_desc)
+    }
 }
 
 impl Default for T2ProcessingStrategy {
@@ -170,7 +189,9 @@ impl ProcessingStrategy for T2ProcessingStrategy {
         let contrast = metadata.get_contrast();
 
         // Check sequence type
-        let is_flair = metadata.is_t2_flair();
+        // Python priority: check series_description for FLAIR first, then TR/TE threshold
+        // dicom_rename_mr.py:1278 - SeriesEnum.FLAIR: re.compile("(FLAIR)", re.IGNORECASE)
+        let is_flair = Self::is_flair_from_description(series_desc) || metadata.is_t2_flair();
         let is_cube = metadata.is_cube();
 
         // Get acquisition type
@@ -241,6 +262,27 @@ mod tests {
         assert!(T2_PATTERN.is_match("SAG T2 CUBE"));
         assert!(T2_PATTERN.is_match("t2_flair_ax"));
         assert!(!T2_PATTERN.is_match("T1 BRAVO"));
+    }
+
+    #[test]
+    fn test_flair_pattern() {
+        // Python: re.compile("(FLAIR)", re.IGNORECASE)
+        assert!(FLAIR_PATTERN.is_match("T2 FLAIR"));
+        assert!(FLAIR_PATTERN.is_match("FLAIR"));
+        assert!(FLAIR_PATTERN.is_match("AX FLAIR"));
+        assert!(FLAIR_PATTERN.is_match("flair"));  // case insensitive
+        assert!(!FLAIR_PATTERN.is_match("T2"));
+        assert!(!FLAIR_PATTERN.is_match("T1 BRAVO"));
+    }
+
+    #[test]
+    fn test_is_flair_from_description() {
+        // Python checks series_description for FLAIR first
+        assert!(T2ProcessingStrategy::is_flair_from_description("T2 FLAIR AXI"));
+        assert!(T2ProcessingStrategy::is_flair_from_description("FLAIR"));
+        assert!(T2ProcessingStrategy::is_flair_from_description("AX T2 FLAIR"));
+        assert!(!T2ProcessingStrategy::is_flair_from_description("T2 CUBE"));
+        assert!(!T2ProcessingStrategy::is_flair_from_description("T2 AXI"));
     }
 
     #[test]

@@ -1,12 +1,14 @@
 //! Resting state fMRI series processing strategy
 //!
 //! This module implements the strategy for identifying resting state fMRI MRI series.
-//! Resting state fMRI (rs-fMRI) measures brain activity when a subject is at rest,
-//! typically with eyes closed or fixating on a point, not performing any specific task.
 //!
-//! The strategy distinguishes between different TR (repetition time) variants:
-//! - RESTING2000: TR approximately 2000ms (1800-2200ms range)
-//! - RESTING: All other TR values
+//! Python reference: dicom_rename_mr.py:2208-2293
+//! Pattern: `.*(resting).*$` (case insensitive)
+//! MR Acquisition Type: 2D only
+//!
+//! Classification uses set matching:
+//! - {RESTING, TR2000} → RESTING2000
+//! - {RESTING} → RESTING
 
 use crate::config::MRSeriesRenameEnum;
 use crate::dicom::DicomMetadata;
@@ -17,23 +19,21 @@ use regex::Regex;
 
 lazy_static! {
     /// Pattern for resting state fMRI series description
-    /// Matches: RESTING, REST, FMRI, RS-FMRI, RS_FMRI (case insensitive)
-    static ref RESTING_PATTERN: Regex = Regex::new(r"(?i).*(RESTING|REST[\s_-]?STATE|RS[\s_-]?FMRI|FMRI|^REST$).*").unwrap();
-
-    /// Pattern to exclude task-based fMRI (not resting state)
-    static ref RESTING_EXCLUDE_PATTERN: Regex = Regex::new(r"(?i).*(TASK|MOTOR|VISUAL|AUDITORY|LANGUAGE|MEMORY|CVR).*").unwrap();
+    /// Python: re.compile(".*(resting).*$", re.IGNORECASE)
+    static ref RESTING_PATTERN: Regex = Regex::new(r"(?i).*(resting).*$").unwrap();
 }
 
-/// TR threshold range for RESTING2000 classification (in milliseconds)
-const TR_2000_MIN: f64 = 1800.0;
-const TR_2000_MAX: f64 = 2200.0;
+/// Python RepetitionTimeEnum value (exact string matching)
+const TR_2000: &str = "2000";
 
 /// Resting state fMRI series processing strategy
 ///
 /// This strategy identifies resting state functional MRI series and classifies
 /// them based on their repetition time (TR):
-/// - TR between 1800-2200ms: RESTING2000
+/// - TR = "2000" (exact string match): RESTING2000
 /// - Other TR values: RESTING
+///
+/// MR Acquisition Type must be 2D.
 pub struct RestingProcessingStrategy {
     pattern: Regex,
 }
@@ -48,17 +48,18 @@ impl RestingProcessingStrategy {
 
     /// Determine the resting state series name based on TR value
     ///
-    /// Classification:
-    /// - TR in range [1800, 2200]ms: RESTING2000
-    /// - Other TR values or no TR: RESTING
+    /// Python type_2D_series_rename_dict order:
+    /// 1. RESTING2000: {RESTING, TR2000}
+    /// 2. RESTING: {RESTING}
     fn classify_resting_series(&self, metadata: &DicomMetadata) -> MRSeriesRenameEnum {
-        if let Some(tr) = metadata.repetition_time {
-            if (TR_2000_MIN..=TR_2000_MAX).contains(&tr) {
-                return MRSeriesRenameEnum::RESTING2000;
-            }
+        // Get TR as string for exact matching (Python behavior)
+        let tr_string = metadata.get_tr_string();
+
+        if tr_string.as_deref() == Some(TR_2000) {
+            return MRSeriesRenameEnum::RESTING2000;
         }
 
-        // Default to generic RESTING for other TR values or missing TR
+        // Default to generic RESTING
         MRSeriesRenameEnum::RESTING
     }
 }
@@ -83,6 +84,12 @@ impl ProcessingStrategy for RestingProcessingStrategy {
     }
 
     fn process(&self, metadata: &DicomMetadata) -> Result<ProcessingResult> {
+        // Python: mr_acquisition_type = (MRAcquisitionTypeEnum.TYPE_2D,)
+        // Only process 2D acquisitions
+        if !metadata.is_2d_acquisition() {
+            return Ok(ProcessingResult::NotMatched);
+        }
+
         // Check series description
         let series_desc = match &metadata.series_description {
             Some(desc) => desc,
@@ -91,11 +98,6 @@ impl ProcessingStrategy for RestingProcessingStrategy {
 
         // Check if this matches resting state pattern
         if !self.pattern.is_match(series_desc) {
-            return Ok(ProcessingResult::NotMatched);
-        }
-
-        // Exclude task-based fMRI (not resting state)
-        if RESTING_EXCLUDE_PATTERN.is_match(series_desc) {
             return Ok(ProcessingResult::NotMatched);
         }
 
@@ -116,56 +118,41 @@ mod tests {
 
     #[test]
     fn test_resting_pattern() {
+        // Should match "resting" only (Python behavior)
         assert!(RESTING_PATTERN.is_match("RESTING STATE"));
         assert!(RESTING_PATTERN.is_match("Resting"));
-        assert!(RESTING_PATTERN.is_match("REST STATE"));
-        assert!(RESTING_PATTERN.is_match("REST-STATE"));
-        assert!(RESTING_PATTERN.is_match("REST_STATE"));
-        assert!(RESTING_PATTERN.is_match("RS-FMRI"));
-        assert!(RESTING_PATTERN.is_match("RS_FMRI"));
-        assert!(RESTING_PATTERN.is_match("FMRI BOLD"));
-        assert!(RESTING_PATTERN.is_match("BOLD FMRI"));
         assert!(RESTING_PATTERN.is_match("AX RESTING"));
-        assert!(RESTING_PATTERN.is_match("REST"));
+        assert!(RESTING_PATTERN.is_match("resting_fmri"));
+
+        // Should NOT match these (Python only uses "resting")
+        assert!(!RESTING_PATTERN.is_match("REST STATE"));
+        assert!(!RESTING_PATTERN.is_match("RS-FMRI"));
+        assert!(!RESTING_PATTERN.is_match("FMRI BOLD"));
         assert!(!RESTING_PATTERN.is_match("T1 BRAVO"));
         assert!(!RESTING_PATTERN.is_match("DWI"));
-        assert!(!RESTING_PATTERN.is_match("T2 FLAIR"));
     }
 
-    #[test]
-    fn test_resting_exclude_pattern() {
-        assert!(RESTING_EXCLUDE_PATTERN.is_match("TASK FMRI"));
-        assert!(RESTING_EXCLUDE_PATTERN.is_match("MOTOR TASK"));
-        assert!(RESTING_EXCLUDE_PATTERN.is_match("VISUAL TASK"));
-        assert!(RESTING_EXCLUDE_PATTERN.is_match("AUDITORY FMRI"));
-        assert!(RESTING_EXCLUDE_PATTERN.is_match("LANGUAGE"));
-        assert!(RESTING_EXCLUDE_PATTERN.is_match("MEMORY TASK"));
-        assert!(RESTING_EXCLUDE_PATTERN.is_match("CVR BOLD"));
-        assert!(!RESTING_EXCLUDE_PATTERN.is_match("RESTING STATE"));
-        assert!(!RESTING_EXCLUDE_PATTERN.is_match("RS-FMRI"));
+    /// Create a test DicomMetadata
+    fn create_test_metadata(series_desc: &str, tr: Option<f64>, is_2d: bool) -> DicomMetadata {
+        DicomMetadata {
+            modality: Some("MR".to_string()),
+            series_description: Some(series_desc.to_string()),
+            repetition_time: tr,
+            mr_acquisition_type: if is_2d {
+                Some("2D".to_string())
+            } else {
+                None
+            },
+            ..Default::default()
+        }
     }
 
     #[test]
     fn test_classify_resting_tr_2000() {
         let strategy = RestingProcessingStrategy::new();
 
-        // Test TR in 2000ms range
-        let mut metadata = create_test_metadata();
-        metadata.repetition_time = Some(2000.0);
-        assert_eq!(
-            strategy.classify_resting_series(&metadata),
-            MRSeriesRenameEnum::RESTING2000
-        );
-
-        // Test TR at lower bound
-        metadata.repetition_time = Some(1800.0);
-        assert_eq!(
-            strategy.classify_resting_series(&metadata),
-            MRSeriesRenameEnum::RESTING2000
-        );
-
-        // Test TR at upper bound
-        metadata.repetition_time = Some(2200.0);
+        // Exact TR=2000 should match RESTING2000
+        let metadata = create_test_metadata("RESTING STATE", Some(2000.0), true);
         assert_eq!(
             strategy.classify_resting_series(&metadata),
             MRSeriesRenameEnum::RESTING2000
@@ -176,27 +163,66 @@ mod tests {
     fn test_classify_resting_other_tr() {
         let strategy = RestingProcessingStrategy::new();
 
-        // Test TR below range
-        let mut metadata = create_test_metadata();
-        metadata.repetition_time = Some(1500.0);
+        // TR below 2000 should be generic RESTING
+        let metadata = create_test_metadata("RESTING STATE", Some(1500.0), true);
         assert_eq!(
             strategy.classify_resting_series(&metadata),
             MRSeriesRenameEnum::RESTING
         );
 
-        // Test TR above range
-        metadata.repetition_time = Some(3000.0);
+        // TR above 2000 should be generic RESTING
+        let metadata = create_test_metadata("RESTING STATE", Some(3000.0), true);
         assert_eq!(
             strategy.classify_resting_series(&metadata),
             MRSeriesRenameEnum::RESTING
         );
 
-        // Test no TR value
-        metadata.repetition_time = None;
+        // No TR value should be generic RESTING
+        let metadata = create_test_metadata("RESTING STATE", None, true);
         assert_eq!(
             strategy.classify_resting_series(&metadata),
             MRSeriesRenameEnum::RESTING
         );
+    }
+
+    #[test]
+    fn test_exact_tr_matching() {
+        let strategy = RestingProcessingStrategy::new();
+
+        // TR=1999 should NOT match TR2000 (exact string match)
+        let metadata = create_test_metadata("RESTING", Some(1999.0), true);
+        assert_eq!(
+            strategy.classify_resting_series(&metadata),
+            MRSeriesRenameEnum::RESTING
+        );
+
+        // TR=2001 should NOT match TR2000
+        let metadata = create_test_metadata("RESTING", Some(2001.0), true);
+        assert_eq!(
+            strategy.classify_resting_series(&metadata),
+            MRSeriesRenameEnum::RESTING
+        );
+    }
+
+    #[test]
+    fn test_requires_2d_acquisition() {
+        let strategy = RestingProcessingStrategy::new();
+
+        // 2D acquisition should match
+        let metadata = create_test_metadata("RESTING STATE", Some(2000.0), true);
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+
+        // Non-2D should NOT match
+        let mut metadata_3d = create_test_metadata("RESTING STATE", Some(2000.0), false);
+        metadata_3d.mr_acquisition_type = Some("3D".to_string());
+        let result = strategy.process(&metadata_3d).unwrap();
+        assert!(!result.is_matched());
+
+        // NULL acquisition type should NOT match
+        let metadata_null = create_test_metadata("RESTING STATE", Some(2000.0), false);
+        let result = strategy.process(&metadata_null).unwrap();
+        assert!(!result.is_matched());
     }
 
     #[test]
@@ -221,35 +247,29 @@ mod tests {
         assert_eq!(strategy.name(), "Resting");
     }
 
-    /// Helper function to create test metadata
-    fn create_test_metadata() -> DicomMetadata {
-        DicomMetadata {
-            patient_id: None,
-            patient_birth_date: None,
-            patient_sex: None,
-            patient_age: None,
-            study_date: None,
-            study_time: None,
-            accession_number: None,
-            modality: Some("MR".to_string()),
-            study_description: None,
-            series_date: None,
-            series_time: None,
-            series_description: Some("RESTING STATE".to_string()),
-            series_number: None,
-            image_type: vec![],
-            instance_creation_time: None,
-            image_orientation: None,
-            image_position: None,
-            mr_acquisition_type: None,
-            repetition_time: None,
-            echo_time: None,
-            inversion_time: None,
-            contrast_agent: None,
-            pulse_sequence_name: None,
-            b_value: None,
-            dti_diffusion_directions: None,
-            manufacturer_model: None,
-        }
+    #[test]
+    fn test_process_matched() {
+        let strategy = RestingProcessingStrategy::new();
+        let metadata = create_test_metadata("RESTING STATE", Some(2000.0), true);
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("RESTING2000"));
+    }
+
+    #[test]
+    fn test_process_not_matched_pattern() {
+        let strategy = RestingProcessingStrategy::new();
+        let metadata = create_test_metadata("T1 BRAVO", Some(2000.0), true);
+        let result = strategy.process(&metadata).unwrap();
+        assert!(!result.is_matched());
+    }
+
+    #[test]
+    fn test_process_no_description() {
+        let strategy = RestingProcessingStrategy::new();
+        let mut metadata = create_test_metadata("RESTING", Some(2000.0), true);
+        metadata.series_description = None;
+        let result = strategy.process(&metadata).unwrap();
+        assert!(!result.is_matched());
     }
 }

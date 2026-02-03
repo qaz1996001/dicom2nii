@@ -4,6 +4,9 @@
 //! including 32-direction and 64-direction DTI acquisitions.
 //! FA (Fractional Anisotropy) and MD (Mean Diffusivity) derived maps
 //! are excluded from processing as they are post-processed outputs.
+//!
+//! Python reference: dicom_rename_mr.py
+//! MR Acquisition Type: 2D only
 
 use crate::config::MRSeriesRenameEnum;
 use crate::dicom::DicomMetadata;
@@ -107,6 +110,12 @@ impl ProcessingStrategy for DtiProcessingStrategy {
     }
 
     fn process(&self, metadata: &DicomMetadata) -> Result<ProcessingResult> {
+        // Python: mr_acquisition_type = (MRAcquisitionTypeEnum.TYPE_2D,)
+        // Only process 2D acquisitions
+        if !metadata.is_2d_acquisition() {
+            return Ok(ProcessingResult::NotMatched);
+        }
+
         // Check series description
         let series_desc = match &metadata.series_description {
             Some(desc) => desc,
@@ -147,6 +156,37 @@ impl ProcessingStrategy for DtiProcessingStrategy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Create test metadata for 2D acquisition
+    fn create_2d_metadata(series_desc: &str, directions: Option<u32>) -> DicomMetadata {
+        DicomMetadata {
+            modality: Some("MR".to_string()),
+            series_description: Some(series_desc.to_string()),
+            mr_acquisition_type: Some("2D".to_string()),
+            dti_diffusion_directions: directions,
+            ..Default::default()
+        }
+    }
+
+    /// Create test metadata for 3D acquisition
+    fn create_3d_metadata(series_desc: &str) -> DicomMetadata {
+        DicomMetadata {
+            modality: Some("MR".to_string()),
+            series_description: Some(series_desc.to_string()),
+            mr_acquisition_type: Some("3D".to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// Create test metadata for NULL acquisition (no acquisition type)
+    fn create_null_metadata(series_desc: &str) -> DicomMetadata {
+        DicomMetadata {
+            modality: Some("MR".to_string()),
+            series_description: Some(series_desc.to_string()),
+            mr_acquisition_type: None,
+            ..Default::default()
+        }
+    }
 
     #[test]
     fn test_dti_pattern() {
@@ -194,5 +234,68 @@ mod tests {
         assert!(strategy.supports_modality("MR"));
         assert!(strategy.supports_modality("mr"));
         assert!(!strategy.supports_modality("CT"));
+    }
+
+    #[test]
+    fn test_requires_2d_acquisition() {
+        let strategy = DtiProcessingStrategy::new();
+
+        // 2D acquisition should match
+        let metadata = create_2d_metadata("AX DTI", Some(32));
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+
+        // 3D acquisition should NOT match
+        let metadata_3d = create_3d_metadata("AX DTI");
+        let result = strategy.process(&metadata_3d).unwrap();
+        assert!(!result.is_matched());
+
+        // NULL acquisition type should NOT match
+        let metadata_null = create_null_metadata("AX DTI");
+        let result = strategy.process(&metadata_null).unwrap();
+        assert!(!result.is_matched());
+    }
+
+    #[test]
+    fn test_process_dti_32d() {
+        let strategy = DtiProcessingStrategy::new();
+
+        // 32 directions
+        let metadata = create_2d_metadata("AX DTI", Some(32));
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DTI32D"));
+
+        // Less than 32 directions
+        let metadata = create_2d_metadata("DTI", Some(20));
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DTI32D"));
+    }
+
+    #[test]
+    fn test_process_dti_64d() {
+        let strategy = DtiProcessingStrategy::new();
+
+        // More than 32 directions
+        let metadata = create_2d_metadata("AX DTI", Some(64));
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DTI64D"));
+
+        // 64DIR in description (fallback)
+        let metadata = create_2d_metadata("DTI_64DIR", None);
+        let result = strategy.process(&metadata).unwrap();
+        assert!(result.is_matched());
+        assert_eq!(result.series_name(), Some("DTI64D"));
+    }
+
+    #[test]
+    fn test_process_no_series_description() {
+        let strategy = DtiProcessingStrategy::new();
+        let mut metadata = create_2d_metadata("DTI", None);
+        metadata.series_description = None;
+        let result = strategy.process(&metadata).unwrap();
+        assert!(!result.is_matched());
     }
 }
