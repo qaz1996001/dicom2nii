@@ -19,10 +19,10 @@
 uv sync
 
 # Build with Rust acceleration (development)
-maturin develop --features python
+uv run maturin develop --features python
 
 # Build release wheel
-maturin build --release --features python
+uv run maturin build --release --features python
 
 # Run conversion pipeline
 python main.py --input_dicom <path> --output_dicom <path> --output_nifti <path> --work 4
@@ -165,6 +165,7 @@ npm test
 | 2026-02-03 | Path string comparison in tests `/output/foo` | Use `Path::join()` for cross-platform compatibility |
 | 2026-02-03 | `wtr.write_record(&[...])` with unnecessary borrow | Remove `&` - `wtr.write_record([...])` is sufficient |
 | 2026-02-03 | Using `.min().max()` for clamping | Use `.clamp(min, max)` instead |
+| 2026-02-03 | Build script expects global `maturin` command, suggests `pip install maturin` | Use `uv run maturin` instead; maturin is a dev dependency accessed via `uv sync --all-extras` |
 
 ### Prohibited Actions
 - Use `pip install` (use `uv add` instead)
@@ -179,6 +180,7 @@ npm test
 - Implement Rust strategy without first reading Python `dicom_rename_mr.py` reference
 - Modify Python strategy matching logic in Rust without explicit user approval
 - Check `series_description` in `is_bravo()`/`is_cube()` (must use `pulse_sequence_name` only)
+- Expect dev dependencies (maturin, pytest, ruff) to be globally installed (use `uv run <tool>` or `uvx <tool>`)
 
 ## Architecture
 
@@ -316,7 +318,7 @@ node = ["napi", "napi-derive"]  # NAPI-RS bindings
 cargo build --release
 
 # Python wheel
-maturin build --release --features python
+uv run maturin build --release --features python
 
 # Node.js native module
 napi build --platform --release --features node
