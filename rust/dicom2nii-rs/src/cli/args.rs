@@ -116,7 +116,7 @@ pub struct ConvertArgs {
 /// Arguments for the pipeline command
 #[derive(Parser, Debug)]
 pub struct PipelineArgs {
-    /// Input directory containing raw DICOM files
+    /// Input directory containing raw DICOM files (can contain multiple studies)
     #[arg(short, long)]
     pub input: PathBuf,
 
@@ -128,13 +128,17 @@ pub struct PipelineArgs {
     #[arg(long)]
     pub intermediate: Option<PathBuf>,
 
-    /// Keep intermediate DICOM files after conversion
+    /// Delete intermediate DICOM files after conversion (default: keep)
     #[arg(long)]
-    pub keep_intermediate: bool,
+    pub delete_intermediate: bool,
 
     /// Overwrite existing output files
     #[arg(long)]
     pub overwrite: bool,
+
+    /// Number of parallel workers for series conversion within each study
+    #[arg(long, default_value = "4")]
+    pub parallel: usize,
 }
 
 /// Arguments for the info command

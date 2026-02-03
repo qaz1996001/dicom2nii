@@ -190,7 +190,11 @@ pub fn convert(args: ConvertArgs) -> Result<()> {
 }
 
 /// Run the pipeline command
+///
+/// Processes multiple studies sequentially, with parallel series conversion within each study.
 pub fn pipeline(args: PipelineArgs) -> Result<()> {
+    use rayon::prelude::*;
+
     let _timer = ProcessingTimer::start("Full pipeline");
 
     info!("Starting full pipeline");
@@ -212,9 +216,16 @@ pub fn pipeline(args: PipelineArgs) -> Result<()> {
     println!("  Input:        {:?}", args.input);
     println!("  Intermediate: {:?}", intermediate_dir);
     println!("  Output:       {:?}", args.output);
+    println!("  Parallel:     {} workers per study", args.parallel);
     println!();
 
-    // Step 1: Organize DICOM files
+    // Configure rayon thread pool for parallel series processing
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(args.parallel.clamp(1, 16))
+        .build_global()
+        .ok();
+
+    // Step 1: Organize DICOM files (groups by study/series)
     println!("Step 1: Organizing DICOM files...");
     let rename_args = RenameArgs {
         input: args.input.clone(),
@@ -222,24 +233,86 @@ pub fn pipeline(args: PipelineArgs) -> Result<()> {
         overwrite: args.overwrite,
         r#move: false, // Always copy in pipeline to preserve originals
         dry_run: false,
-        report_csv: None, // No CSV report in pipeline mode
+        report_csv: None,
     };
     rename(rename_args).context("Failed to organize DICOM files")?;
 
-    // Step 2: Convert to NIfTI
-    println!("\nStep 2: Converting to NIfTI...");
-    let convert_args = ConvertArgs {
-        input: intermediate_dir.clone(),
-        output: args.output.clone(),
-        skip_postprocess: false,
-        overwrite: args.overwrite,
-        keep_json: false,
-    };
-    convert(convert_args).context("Failed to convert to NIfTI")?;
+    // Step 2: Discover studies in intermediate directory
+    println!("\nStep 2: Discovering studies...");
+    let studies = discover_studies(&intermediate_dir)?;
 
-    // Step 3: Cleanup intermediate directory (unless --keep-intermediate)
-    if !args.keep_intermediate {
-        println!("\nStep 3: Cleaning up intermediate files...");
+    if studies.is_empty() {
+        println!("No studies found in intermediate directory");
+        return Ok(());
+    }
+
+    println!("Found {} study(ies) to process", studies.len());
+
+    // Step 3: Process each study sequentially, series in parallel within each study
+    let mut total_success = 0usize;
+    let mut total_failed = 0usize;
+
+    for (study_idx, (study_name, study_path)) in studies.iter().enumerate() {
+        println!(
+            "\n=== Processing Study {}/{}: {} ===",
+            study_idx + 1,
+            studies.len(),
+            study_name
+        );
+
+        // Discover series within this study
+        let series = discover_series(study_path)?;
+
+        if series.is_empty() {
+            println!("  No series found in study");
+            continue;
+        }
+
+        println!("  Found {} series to convert", series.len());
+
+        // Create output directory for this study
+        let study_output_dir = args.output.join(study_name);
+        ensure_dir(&study_output_dir)?;
+
+        // Process series in parallel within this study
+        // Output NIfTI directly to study folder: output/{study}/{series}.nii.gz
+        let converter = NiftiConverter::new();
+
+        let results: Vec<_> = series
+            .par_iter()
+            .map(|(series_name, series_path)| {
+                // Convert series to NIfTI - output directly to study folder
+                // Input:  intermediate/{study}/{series}/*.dcm
+                // Output: output/{study}/{series}.nii.gz
+                match converter.convert_directory(series_path, &study_output_dir, series_name) {
+                    Ok(nifti_path) => {
+                        info!("  [OK] {} -> {:?}", series_name, nifti_path);
+                        (series_name.clone(), Ok(nifti_path))
+                    }
+                    Err(e) => {
+                        warn!("  [FAILED] {}: {}", series_name, e);
+                        (series_name.clone(), Err(e))
+                    }
+                }
+            })
+            .collect();
+
+        // Count results for this study
+        let study_success = results.iter().filter(|(_, r)| r.is_ok()).count();
+        let study_failed = results.iter().filter(|(_, r)| r.is_err()).count();
+
+        println!(
+            "  Study complete: {} success, {} failed",
+            study_success, study_failed
+        );
+
+        total_success += study_success;
+        total_failed += study_failed;
+    }
+
+    // Step 4: Cleanup intermediate directory (if --delete-intermediate)
+    if args.delete_intermediate {
+        println!("\nStep 4: Cleaning up intermediate files...");
         match remove_dir_if_exists(&intermediate_dir) {
             Ok(true) => println!("  Removed intermediate directory"),
             Ok(false) => println!("  Intermediate directory already removed"),
@@ -247,15 +320,72 @@ pub fn pipeline(args: PipelineArgs) -> Result<()> {
         }
     } else {
         println!(
-            "\nStep 3: Keeping intermediate files at {:?}",
+            "\nStep 4: Keeping intermediate files at {:?}",
             intermediate_dir
         );
     }
 
     println!("\n=== Pipeline Complete ===");
+    println!("Total: {} success, {} failed", total_success, total_failed);
     println!("Output files are in: {:?}", args.output);
 
     Ok(())
+}
+
+/// Discover studies in a directory (first-level subdirectories)
+fn discover_studies(dir: &std::path::Path) -> Result<Vec<(String, std::path::PathBuf)>> {
+    let mut studies = Vec::new();
+
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+
+        if path.is_dir() {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("unknown")
+                .to_string();
+            studies.push((name, path));
+        }
+    }
+
+    // Sort by name for consistent ordering
+    studies.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(studies)
+}
+
+/// Discover series within a study directory (subdirectories containing files)
+///
+/// After rename, series directories contain DICOM files (may or may not have .dcm extension).
+/// We consider any non-empty subdirectory as a potential series.
+fn discover_series(study_dir: &std::path::Path) -> Result<Vec<(String, std::path::PathBuf)>> {
+    let mut series = Vec::new();
+
+    for entry in std::fs::read_dir(study_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+
+        if path.is_dir() {
+            // Check if this directory contains any files (DICOM files may not have .dcm extension)
+            let has_files = std::fs::read_dir(&path)?
+                .filter_map(|e| e.ok())
+                .any(|e| e.path().is_file());
+
+            if has_files {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("unknown")
+                    .to_string();
+                series.push((name, path));
+            }
+        }
+    }
+
+    // Sort by name for consistent ordering
+    series.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(series)
 }
 
 /// Run the info command
