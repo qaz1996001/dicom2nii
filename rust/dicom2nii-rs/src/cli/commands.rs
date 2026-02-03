@@ -3,11 +3,18 @@
 //! This module implements the actual logic for each CLI command.
 
 use crate::cli::args::*;
-use crate::config::{EnumExt, MRSeriesRenameEnum, ModalityEnum, T1SeriesRenameEnum, T2SeriesRenameEnum};
+use crate::config::{
+    EnumExt, MRSeriesRenameEnum, ModalityEnum, T1SeriesRenameEnum, T2SeriesRenameEnum,
+};
+use crate::manager::{ConvertManager, SeriesOrganizer};
+use crate::nifti::NiftiConverter;
+use crate::strategies::StrategyRegistry;
+use crate::utils::fs::{collect_dicom_files, ensure_dir, remove_dir_if_exists};
 use crate::utils::ProcessingTimer;
 
-use anyhow::Result;
-use tracing::info;
+use anyhow::{Context, Result};
+use std::sync::Arc;
+use tracing::{info, warn};
 
 /// Run the rename command
 pub fn rename(args: RenameArgs) -> Result<()> {
@@ -22,15 +29,82 @@ pub fn rename(args: RenameArgs) -> Result<()> {
         anyhow::bail!("Input directory does not exist: {:?}", args.input);
     }
 
-    if args.dry_run {
-        println!("Dry run mode - no files will be modified");
-        println!("  Would process: {:?} -> {:?}", args.input, args.output);
+    // Create strategy registry with all default strategies
+    let registry = Arc::new(StrategyRegistry::with_all_default_strategies());
+
+    // Create series organizer
+    // Default is copy mode (--move flag disables copy mode)
+    let organizer = SeriesOrganizer::new(registry).with_copy_mode(!args.r#move);
+
+    // Collect all DICOM files
+    println!("Scanning for DICOM files...");
+    let dicom_files = collect_dicom_files(&args.input, true)?;
+    let file_paths: Vec<_> = dicom_files.iter().map(|f| f.path.clone()).collect();
+
+    if file_paths.is_empty() {
+        println!("No DICOM files found in {:?}", args.input);
         return Ok(());
     }
 
-    // TODO: Implement actual rename logic
-    println!("Rename command structure ready.");
-    println!("Actual rename requires strategy implementations.");
+    println!("Found {} DICOM files", file_paths.len());
+
+    if args.dry_run {
+        // Dry run: preview groups without making changes
+        println!("\n=== Dry Run Mode - Preview ===\n");
+
+        let groups = organizer.group_by_series(&file_paths)?;
+
+        println!("Identified {} series groups:", groups.len());
+        for (series_name, files) in &groups {
+            println!("  {} ({} files)", series_name, files.len());
+            if files.len() <= 3 {
+                for f in files {
+                    println!(
+                        "    - {}",
+                        f.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                }
+            } else {
+                for f in files.iter().take(2) {
+                    println!(
+                        "    - {}",
+                        f.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                }
+                println!("    ... and {} more files", files.len() - 2);
+            }
+        }
+
+        println!("\nNo files were modified (dry-run mode)");
+        return Ok(());
+    }
+
+    // Ensure output directory exists
+    ensure_dir(&args.output)?;
+
+    // Organize files
+    println!("\nOrganizing files...");
+    let result = organizer.organize_files(&file_paths, &args.output)?;
+
+    // Print results
+    println!("\n=== Rename Complete ===");
+    println!("  Organized: {} files", result.success_count);
+    println!("  Skipped:   {} files", result.skip_count);
+    println!("  Failed:    {} files", result.fail_count);
+
+    if !result.failed.is_empty() {
+        println!("\nFailed files:");
+        for (path, error) in result.failed.iter().take(10) {
+            println!(
+                "  {} - {}",
+                path.file_name().unwrap_or_default().to_string_lossy(),
+                error
+            );
+        }
+        if result.failed.len() > 10 {
+            println!("  ... and {} more", result.failed.len() - 10);
+        }
+    }
 
     Ok(())
 }
@@ -48,9 +122,60 @@ pub fn convert(args: ConvertArgs) -> Result<()> {
         anyhow::bail!("Input directory does not exist: {:?}", args.input);
     }
 
-    // TODO: Implement actual conversion logic
-    println!("Convert command structure ready.");
-    println!("Actual conversion requires dcm2niix integration.");
+    // Check dcm2niix availability
+    let converter = NiftiConverter::new();
+    if !converter.is_available() {
+        anyhow::bail!(
+            "dcm2niix not found in PATH. Please install dcm2niix and ensure it's accessible."
+        );
+    }
+
+    match converter.version() {
+        Ok(version) => println!("Using dcm2niix: {}", version),
+        Err(_) => println!("Using dcm2niix (version unknown)"),
+    }
+
+    // Create output directory
+    ensure_dir(&args.output)?;
+
+    // Create and run ConvertManager
+    let manager = ConvertManager::new();
+
+    println!("\nProcessing DICOM directory...");
+    let result = manager.process_directory(&args.input, &args.output)?;
+
+    // Print results
+    println!("\n=== Conversion Complete ===");
+    println!("Study folder: {}", result.study_folder);
+    if let Some(pid) = &result.patient_id {
+        println!("Patient ID:   {}", pid);
+    }
+    if let Some(date) = &result.study_date {
+        println!("Study Date:   {}", date);
+    }
+    println!(
+        "\nProcessed {} files in {} series",
+        result.total_files, result.total_series
+    );
+    println!("  Successful: {}", result.successful);
+    println!("  Failed:     {}", result.failed);
+
+    if !result.series_results.is_empty() {
+        println!("\nSeries results:");
+        for series in &result.series_results {
+            let status = if series.success { "OK" } else { "FAILED" };
+            println!(
+                "  [{}] {} ({} files)",
+                status, series.series_name, series.file_count
+            );
+            if let Some(path) = &series.output_path {
+                println!("      -> {:?}", path);
+            }
+            if let Some(error) = &series.error {
+                println!("      Error: {}", error);
+            }
+        }
+    }
 
     Ok(())
 }
@@ -68,9 +193,57 @@ pub fn pipeline(args: PipelineArgs) -> Result<()> {
         anyhow::bail!("Input directory does not exist: {:?}", args.input);
     }
 
-    // TODO: Implement actual pipeline logic
-    println!("Pipeline command structure ready.");
-    println!("Actual pipeline requires full implementation.");
+    // Determine intermediate directory
+    let intermediate_dir = args
+        .intermediate
+        .clone()
+        .unwrap_or_else(|| args.output.join(".dicom_intermediate"));
+
+    println!("=== Pipeline Configuration ===");
+    println!("  Input:        {:?}", args.input);
+    println!("  Intermediate: {:?}", intermediate_dir);
+    println!("  Output:       {:?}", args.output);
+    println!();
+
+    // Step 1: Organize DICOM files
+    println!("Step 1: Organizing DICOM files...");
+    let rename_args = RenameArgs {
+        input: args.input.clone(),
+        output: intermediate_dir.clone(),
+        overwrite: args.overwrite,
+        r#move: false, // Always copy in pipeline to preserve originals
+        dry_run: false,
+    };
+    rename(rename_args).context("Failed to organize DICOM files")?;
+
+    // Step 2: Convert to NIfTI
+    println!("\nStep 2: Converting to NIfTI...");
+    let convert_args = ConvertArgs {
+        input: intermediate_dir.clone(),
+        output: args.output.clone(),
+        skip_postprocess: false,
+        overwrite: args.overwrite,
+        keep_json: false,
+    };
+    convert(convert_args).context("Failed to convert to NIfTI")?;
+
+    // Step 3: Cleanup intermediate directory (unless --keep-intermediate)
+    if !args.keep_intermediate {
+        println!("\nStep 3: Cleaning up intermediate files...");
+        match remove_dir_if_exists(&intermediate_dir) {
+            Ok(true) => println!("  Removed intermediate directory"),
+            Ok(false) => println!("  Intermediate directory already removed"),
+            Err(e) => warn!("  Failed to remove intermediate directory: {}", e),
+        }
+    } else {
+        println!(
+            "\nStep 3: Keeping intermediate files at {:?}",
+            intermediate_dir
+        );
+    }
+
+    println!("\n=== Pipeline Complete ===");
+    println!("Output files are in: {:?}", args.output);
 
     Ok(())
 }
@@ -87,27 +260,131 @@ pub fn info(args: InfoArgs) -> Result<()> {
         // Read DICOM file and show metadata
         match crate::DicomReader::read_metadata(&args.path) {
             Ok(metadata) => {
-                println!("\n=== DICOM Metadata ===");
-                println!("Patient ID:   {}", metadata.patient_id.as_deref().unwrap_or("N/A"));
-                println!("Study Date:   {}", metadata.study_date.as_deref().unwrap_or("N/A"));
-                println!("Modality:     {}", metadata.modality.as_deref().unwrap_or("N/A"));
-                println!("Series:       {}", metadata.series_description.as_deref().unwrap_or("N/A"));
+                if args.json {
+                    // JSON output format
+                    let mut json_obj = serde_json::json!({
+                        "path": args.path.to_string_lossy(),
+                        "patient_id": metadata.patient_id,
+                        "study_date": metadata.study_date,
+                        "modality": metadata.modality,
+                        "series_description": metadata.series_description,
+                    });
 
-                if args.detailed {
-                    println!("\n--- Detailed ---");
-                    println!("TR:           {:?}", metadata.repetition_time);
-                    println!("TE:           {:?}", metadata.echo_time);
-                    println!("b-value:      {:?}", metadata.b_value);
-                    println!("Orientation:  {:?}", metadata.get_orientation());
-                    println!("Contrast:     {:?}", metadata.get_contrast());
+                    if args.detailed {
+                        let obj = json_obj.as_object_mut().unwrap();
+                        obj.insert(
+                            "repetition_time".to_string(),
+                            serde_json::json!(metadata.repetition_time),
+                        );
+                        obj.insert(
+                            "echo_time".to_string(),
+                            serde_json::json!(metadata.echo_time),
+                        );
+                        obj.insert("b_value".to_string(), serde_json::json!(metadata.b_value));
+                        obj.insert(
+                            "orientation".to_string(),
+                            serde_json::json!(format!("{:?}", metadata.get_orientation())),
+                        );
+                        obj.insert(
+                            "contrast".to_string(),
+                            serde_json::json!(format!("{:?}", metadata.get_contrast())),
+                        );
+                    }
+
+                    println!("{}", serde_json::to_string_pretty(&json_obj)?);
+                } else {
+                    // Text output format
+                    println!("\n=== DICOM Metadata ===");
+                    println!(
+                        "Patient ID:   {}",
+                        metadata.patient_id.as_deref().unwrap_or("N/A")
+                    );
+                    println!(
+                        "Study Date:   {}",
+                        metadata.study_date.as_deref().unwrap_or("N/A")
+                    );
+                    println!(
+                        "Modality:     {}",
+                        metadata.modality.as_deref().unwrap_or("N/A")
+                    );
+                    println!(
+                        "Series:       {}",
+                        metadata.series_description.as_deref().unwrap_or("N/A")
+                    );
+
+                    if args.detailed {
+                        println!("\n--- Detailed ---");
+                        println!("TR:           {:?}", metadata.repetition_time);
+                        println!("TE:           {:?}", metadata.echo_time);
+                        println!("b-value:      {:?}", metadata.b_value);
+                        println!("Orientation:  {:?}", metadata.get_orientation());
+                        println!("Contrast:     {:?}", metadata.get_contrast());
+                    }
                 }
             }
             Err(e) => {
-                println!("Error reading DICOM file: {}", e);
+                if args.json {
+                    let error_json = serde_json::json!({
+                        "error": format!("Error reading DICOM file: {}", e),
+                        "path": args.path.to_string_lossy(),
+                    });
+                    println!("{}", serde_json::to_string_pretty(&error_json)?);
+                } else {
+                    println!("Error reading DICOM file: {}", e);
+                }
             }
         }
     } else {
-        println!("Directory info not yet implemented");
+        // Directory info
+        let dicom_files = collect_dicom_files(&args.path, true)?;
+
+        // Group by parent directory
+        let mut by_parent: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        for file in &dicom_files {
+            let parent = file
+                .parent_name
+                .clone()
+                .unwrap_or_else(|| "root".to_string());
+            *by_parent.entry(parent).or_insert(0) += 1;
+        }
+
+        if args.json {
+            // JSON output format for directory
+            let series_info: Vec<_> = by_parent
+                .iter()
+                .map(|(folder, count)| {
+                    serde_json::json!({
+                        "folder": folder,
+                        "file_count": count,
+                    })
+                })
+                .collect();
+
+            let json_obj = serde_json::json!({
+                "path": args.path.to_string_lossy(),
+                "total_files": dicom_files.len(),
+                "series": series_info,
+            });
+
+            println!("{}", serde_json::to_string_pretty(&json_obj)?);
+        } else {
+            // Text output format for directory
+            println!("\n=== Directory Info ===");
+            println!("Total DICOM files: {}", dicom_files.len());
+
+            if !dicom_files.is_empty() {
+                println!("\nFiles by series folder:");
+                let mut entries: Vec<_> = by_parent.into_iter().collect();
+                entries.sort_by(|a, b| b.1.cmp(&a.1));
+                for (folder, count) in entries.iter().take(20) {
+                    println!("  {} ({} files)", folder, count);
+                }
+                if entries.len() > 20 {
+                    println!("  ... and {} more folders", entries.len() - 20);
+                }
+            }
+        }
     }
 
     Ok(())
@@ -140,6 +417,231 @@ pub fn list(args: ListArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+// ============================================================================
+// Download Feature Commands
+// ============================================================================
+
+#[cfg(feature = "download")]
+pub fn download(args: DownloadArgs) -> Result<()> {
+    use dicom_download::{
+        parse_input_file, AnalysisConfig, OrthancClient, DEFAULT_ANALYZE_URL, DEFAULT_MODALITY,
+        DEFAULT_TARGET, DEFAULT_URL,
+    };
+    use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+    use std::time::Duration;
+    use tokio::runtime::Runtime;
+
+    let _timer = ProcessingTimer::start("DICOM download");
+
+    info!("Starting DICOM download");
+    info!("  Output: {:?}", args.output);
+
+    // Collect accession numbers
+    let mut accessions: Vec<String> = args.accession.clone();
+
+    // Parse input file if provided
+    if let Some(input_file) = &args.input_file {
+        let file_accessions = parse_input_file(input_file)?;
+        accessions.extend(file_accessions);
+    }
+
+    if accessions.is_empty() {
+        anyhow::bail!("No accession numbers provided. Use --accession or --input-file");
+    }
+
+    println!("Processing {} accession(s)...", accessions.len());
+
+    // Get configuration values with defaults
+    let url = args
+        .url
+        .clone()
+        .unwrap_or_else(|| DEFAULT_URL.to_string());
+    let analyze_url = args
+        .analyze_url
+        .clone()
+        .unwrap_or_else(|| DEFAULT_ANALYZE_URL.to_string());
+    let target_aet = args
+        .target_aet
+        .clone()
+        .unwrap_or_else(|| DEFAULT_TARGET.to_string());
+    let modality = args
+        .modality
+        .clone()
+        .unwrap_or_else(|| DEFAULT_MODALITY.to_string());
+
+    // Create async runtime
+    let rt = Runtime::new().context("Failed to create async runtime")?;
+
+    rt.block_on(async {
+        // Create Orthanc client
+        let client = Arc::new(OrthancClient::new(
+            &url,
+            &analyze_url,
+            &target_aet,
+            args.username.clone(),
+            args.password.clone(),
+        )?);
+
+        // Create analysis config
+        let config = Arc::new(AnalysisConfig::default());
+
+        // Create progress display
+        let mp = Arc::new(MultiProgress::new());
+
+        // Process each accession
+        let mut success_count = 0;
+        let mut failed_count = 0;
+
+        for accession in &accessions {
+            let pb = mp.add(ProgressBar::new_spinner());
+            pb.set_style(
+                ProgressStyle::default_spinner()
+                    .template("{spinner:.green} [{prefix}] {msg}")
+                    .unwrap(),
+            );
+            pb.set_prefix(accession.clone());
+            pb.enable_steady_tick(Duration::from_millis(100));
+            pb.set_message("Querying study...");
+
+            // Find study by accession
+            match client.find_study_by_accession(accession, &modality).await {
+                Ok(study_uid) => {
+                    pb.set_message(format!("Found study: {}", &study_uid[..8.min(study_uid.len())]));
+
+                    // Get remote series
+                    match client.get_remote_series(&modality, &study_uid).await {
+                        Ok(series_list) => {
+                            pb.set_message(format!("Found {} series", series_list.len()));
+
+                            // Get local series to skip already downloaded
+                            let local_uids = client
+                                .get_local_series(&study_uid)
+                                .await
+                                .unwrap_or_default();
+
+                            let mut downloaded = 0;
+                            for series_json in &series_list {
+                                let (series_uid, desc) = client.extract_series_info(series_json);
+                                if local_uids.contains(&series_uid) {
+                                    continue;
+                                }
+
+                                // Check if we should download based on analysis config
+                                let should_dl = config.download_all
+                                    || config.direct_download_keywords.contains(&desc);
+
+                                if should_dl || config.series_whitelist.contains(&desc) {
+                                    pb.set_message(format!("Downloading {}...", desc));
+
+                                    // Issue C-MOVE
+                                    let move_payload = serde_json::json!({
+                                        "SeriesInstanceUID": series_uid,
+                                        "StudyInstanceUID": study_uid,
+                                    });
+
+                                    match client
+                                        .c_move(&modality, "Series", move_payload, true)
+                                        .await
+                                    {
+                                        Ok(Some(job_id)) => {
+                                            if let Err(e) =
+                                                client.wait_for_job(&job_id, &pb).await
+                                            {
+                                                pb.set_message(format!("Job failed: {}", e));
+                                            } else {
+                                                downloaded += 1;
+                                            }
+                                        }
+                                        Ok(None) => {
+                                            // Synchronous move completed
+                                            downloaded += 1;
+                                        }
+                                        Err(e) => {
+                                            pb.set_message(format!("C-MOVE failed: {}", e));
+                                        }
+                                    }
+                                }
+                            }
+
+                            pb.finish_with_message(format!("Downloaded {} series", downloaded));
+                            success_count += 1;
+                        }
+                        Err(e) => {
+                            pb.finish_with_message(format!("Failed to get series: {}", e));
+                            failed_count += 1;
+                        }
+                    }
+                }
+                Err(e) => {
+                    pb.finish_with_message(format!("Study not found: {}", e));
+                    failed_count += 1;
+                }
+            }
+        }
+
+        println!("\n=== Download Summary ===");
+        println!("Total:     {}", accessions.len());
+        println!("Success:   {}", success_count);
+        println!("Failed:    {}", failed_count);
+
+        Ok(())
+    })
+}
+
+#[cfg(feature = "download")]
+pub fn check(args: CheckArgs) -> Result<()> {
+    use dicom_download::{run_check, write_check_csv_report, write_check_json_report};
+    use tokio::runtime::Runtime;
+
+    let _timer = ProcessingTimer::start("DICOM check");
+
+    info!("Starting DICOM structure check");
+    info!("  Input: {:?}", args.input);
+
+    if !args.input.exists() {
+        anyhow::bail!("Input directory does not exist: {:?}", args.input);
+    }
+
+    // Create async runtime
+    let rt = Runtime::new().context("Failed to create async runtime")?;
+
+    rt.block_on(async {
+        // Run the check
+        let report = run_check(&args.input, args.dry_run).await?;
+
+        // Print summary
+        println!("\n=== Check Summary ===");
+        println!("Total studies:       {}", report.summary.total_studies);
+        println!(
+            "Series checked:      {}",
+            report.summary.total_series_checked
+        );
+        println!("Files checked:       {}", report.summary.total_files_checked);
+        println!("DWI fixes:           {}", report.summary.dwi_fixes);
+        println!(
+            "ADC duplicates:      {}",
+            report.summary.adc_duplicates_removed
+        );
+        println!("Total moves:         {}", report.summary.total_moves);
+        println!("Total deletes:       {}", report.summary.total_deletes);
+
+        if args.dry_run {
+            println!("\n(Dry run mode - no files were modified)");
+        }
+
+        // Write reports if requested
+        if let Some(csv_path) = &args.report_csv {
+            write_check_csv_report(&report, csv_path)?;
+        }
+
+        if let Some(json_path) = &args.report_json {
+            write_check_json_report(&report, json_path)?;
+        }
+
+        Ok(())
+    })
 }
 
 #[cfg(test)]

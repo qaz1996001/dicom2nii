@@ -107,9 +107,61 @@ impl StrategyRegistry {
         let mut registry = Self::new();
 
         // Add strategies in priority order
+        // CVR has priority 20 (high priority - very specific sequence)
+        registry.register(Arc::new(super::mr::cvr::CvrProcessingStrategy::new()));
+        registry.register(Arc::new(
+            super::mr::resting::RestingProcessingStrategy::new(),
+        ));
+        registry.register(Arc::new(super::mr::asl::AslProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::dsc::DscProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::dti::DtiProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::eadc::EadcProcessingStrategy::new())); // Priority 29, before DWI
         registry.register(Arc::new(super::mr::dwi::DwiProcessingStrategy::new()));
         registry.register(Arc::new(super::mr::adc::AdcProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::swan::SwanProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::mra::MraProcessingStrategy::new()));
         registry.register(Arc::new(super::mr::t1::T1ProcessingStrategy::new()));
+
+        // Sort by priority
+        registry.sort_by_priority();
+
+        registry
+    }
+
+    /// Create a registry with default CT strategies
+    pub fn with_default_ct_strategies() -> Self {
+        let mut registry = Self::new();
+
+        // Add CT series strategy
+        registry.register(Arc::new(super::ct::CtSeriesProcessingStrategy::new()));
+
+        // Sort by priority
+        registry.sort_by_priority();
+
+        registry
+    }
+
+    /// Create a registry with all default strategies (MR + CT)
+    pub fn with_all_default_strategies() -> Self {
+        let mut registry = Self::new();
+
+        // Add MR strategies
+        registry.register(Arc::new(super::mr::cvr::CvrProcessingStrategy::new()));
+        registry.register(Arc::new(
+            super::mr::resting::RestingProcessingStrategy::new(),
+        ));
+        registry.register(Arc::new(super::mr::asl::AslProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::dsc::DscProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::dti::DtiProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::eadc::EadcProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::dwi::DwiProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::adc::AdcProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::swan::SwanProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::mra::MraProcessingStrategy::new()));
+        registry.register(Arc::new(super::mr::t1::T1ProcessingStrategy::new()));
+
+        // Add CT strategies
+        registry.register(Arc::new(super::ct::CtSeriesProcessingStrategy::new()));
 
         // Sort by priority
         registry.sort_by_priority();
@@ -129,30 +181,52 @@ impl StrategyRegistry {
 
     /// Process metadata through all strategies
     pub fn process(&self, metadata: &DicomMetadata) -> Result<ProcessingResult> {
+        use tracing::debug;
+
         let modality = metadata.modality.as_deref().unwrap_or("");
+        let series_desc = metadata.series_description.as_deref().unwrap_or("N/A");
+
+        debug!(
+            "Processing: modality={}, series_desc='{}', orientation={:?}, contrast={:?}",
+            modality,
+            series_desc,
+            metadata.get_orientation(),
+            metadata.get_contrast()
+        );
 
         for strategy in &self.strategies {
             if !strategy.supports_modality(modality) {
+                debug!("  Strategy '{}': skipped (modality mismatch)", strategy.name());
                 continue;
             }
 
             match strategy.process(metadata)? {
                 ProcessingResult::Matched {
                     series_name,
-                    metadata,
+                    metadata: meta,
                 } => {
+                    debug!(
+                        "  Strategy '{}': MATCHED -> {}",
+                        strategy.name(),
+                        series_name
+                    );
                     return Ok(ProcessingResult::Matched {
                         series_name,
-                        metadata,
+                        metadata: meta,
                     });
                 }
                 ProcessingResult::Skip { reason } => {
+                    debug!("  Strategy '{}': SKIP ({})", strategy.name(), reason);
                     return Ok(ProcessingResult::Skip { reason });
                 }
-                ProcessingResult::NotMatched => continue,
+                ProcessingResult::NotMatched => {
+                    debug!("  Strategy '{}': not matched", strategy.name());
+                    continue;
+                }
             }
         }
 
+        debug!("  No strategy matched for series_desc='{}'", series_desc);
         Ok(ProcessingResult::NotMatched)
     }
 

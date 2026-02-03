@@ -12,8 +12,13 @@ use regex::Regex;
 use std::collections::HashMap;
 
 lazy_static! {
-    /// Pattern for T1 series description
-    static ref T1_PATTERN: Regex = Regex::new(r"(?i).*(T1).*").unwrap();
+    /// Pattern for T1 3D series description - matches T1, AX, COR, SAG (very broad)
+    /// This matches the Python logic: re.compile(".*(T1|AX|COR|SAG).*", re.IGNORECASE)
+    static ref T1_3D_PATTERN: Regex = Regex::new(r"(?i).*(T1|AX|COR|SAG).*").unwrap();
+
+    /// Pattern for T1 2D series description - only matches T1
+    /// This matches the Python logic: re.compile(".*(T1).*", re.IGNORECASE)
+    static ref T1_2D_PATTERN: Regex = Regex::new(r"(?i).*(T1).*").unwrap();
 
     /// 2D T1 series mapping
     static ref T1_2D_MAP: HashMap<T1Key, T1SeriesRenameEnum> = {
@@ -141,14 +146,16 @@ impl T1Key {
 
 /// T1-weighted series processing strategy
 pub struct T1ProcessingStrategy {
-    pattern: Regex,
+    pattern_3d: Regex,
+    pattern_2d: Regex,
 }
 
 impl T1ProcessingStrategy {
     /// Create a new T1 processing strategy
     pub fn new() -> Self {
         Self {
-            pattern: T1_PATTERN.clone(),
+            pattern_3d: T1_3D_PATTERN.clone(),
+            pattern_2d: T1_2D_PATTERN.clone(),
         }
     }
 }
@@ -173,18 +180,38 @@ impl ProcessingStrategy for T1ProcessingStrategy {
     }
 
     fn process(&self, metadata: &DicomMetadata) -> Result<ProcessingResult> {
+        use tracing::debug;
+
         // Check series description
         let series_desc = match &metadata.series_description {
             Some(desc) => desc,
             None => return Ok(ProcessingResult::NotMatched),
         };
 
-        // Check T1 pattern
-        if !self.pattern.is_match(series_desc) {
+        // Get acquisition type first (determines which pattern to use)
+        let acq_type = metadata.get_acquisition_type();
+
+        // Check pattern based on acquisition type (matches Python logic)
+        // 3D: ".*(T1|AX|COR|SAG).*" (very broad)
+        // 2D: ".*(T1).*" (only T1)
+        let pattern_matches = match acq_type {
+            Some(MRAcquisitionType::Type3D) => self.pattern_3d.is_match(series_desc),
+            Some(MRAcquisitionType::Type2D) => self.pattern_2d.is_match(series_desc),
+            None => {
+                // If unknown, try 3D pattern first (broader)
+                self.pattern_3d.is_match(series_desc)
+            }
+        };
+
+        if !pattern_matches {
+            debug!(
+                "T1: pattern not matched for '{}' (acq_type={:?})",
+                series_desc, acq_type
+            );
             return Ok(ProcessingResult::NotMatched);
         }
 
-        // Get image orientation
+        // Get image orientation (with reformatted detection via ImageType)
         let orientation = metadata
             .get_orientation()
             .unwrap_or(ImageOrientationEnum::AXI);
@@ -192,18 +219,21 @@ impl ProcessingStrategy for T1ProcessingStrategy {
         // Get contrast status
         let contrast = metadata.get_contrast();
 
-        // Check sequence type
+        // Check sequence type from pulse_sequence_name (private GE tag 0x19,0x109C)
+        // This matches Python logic in get_flair(), get_cube(), get_bravo()
         let is_flair = metadata.is_t1_flair();
         let is_cube = metadata.is_cube();
         let is_bravo = metadata.is_bravo();
 
-        // Get acquisition type
-        let acq_type = metadata.get_acquisition_type();
+        debug!(
+            "T1: series_desc='{}', orientation={:?}, contrast={:?}, is_flair={}, is_cube={}, is_bravo={}, acq_type={:?}",
+            series_desc, orientation, contrast, is_flair, is_cube, is_bravo, acq_type
+        );
 
         // Build lookup key
         let key = T1Key::new(is_flair, is_cube, is_bravo, orientation, contrast);
 
-        // Look up in appropriate map
+        // Look up in appropriate map based on acquisition type
         let series = match acq_type {
             Some(MRAcquisitionType::Type2D) => T1_2D_MAP.get(&key),
             Some(MRAcquisitionType::Type3D) => {
@@ -214,7 +244,7 @@ impl ProcessingStrategy for T1ProcessingStrategy {
                 }
             }
             None => {
-                // Try 3D first, then 2D
+                // Try 3D first, then 2D (matches Python fallback behavior)
                 T1_3D_ORIGINAL_MAP
                     .get(&key)
                     .or_else(|| T1_3D_REFORMATTED_MAP.get(&key))
@@ -223,27 +253,24 @@ impl ProcessingStrategy for T1ProcessingStrategy {
         };
 
         match series {
-            Some(s) => Ok(ProcessingResult::matched(s.to_string())),
+            Some(s) => {
+                debug!("T1: matched -> {}", s);
+                Ok(ProcessingResult::matched(s.to_string()))
+            }
             None => {
-                // Fallback to basic T1 with orientation
-                let fallback = match orientation {
-                    ImageOrientationEnum::AXI | ImageOrientationEnum::AXIr => {
-                        T1SeriesRenameEnum::T1_AXI
-                    }
-                    ImageOrientationEnum::SAG | ImageOrientationEnum::SAGr => {
-                        T1SeriesRenameEnum::T1_SAG
-                    }
-                    ImageOrientationEnum::COR | ImageOrientationEnum::CORr => {
-                        T1SeriesRenameEnum::T1_COR
-                    }
-                };
-                Ok(ProcessingResult::matched(fallback.to_string()))
+                debug!(
+                    "T1: no exact match for key {:?}, returning NotMatched",
+                    key
+                );
+                // Unlike before, return NotMatched if no exact match found
+                // This is more conservative and matches Python behavior
+                Ok(ProcessingResult::NotMatched)
             }
         }
     }
 
     fn get_pattern(&self) -> Option<&Regex> {
-        Some(&self.pattern)
+        Some(&self.pattern_3d)
     }
 }
 
@@ -271,10 +298,24 @@ mod tests {
     }
 
     #[test]
-    fn test_t1_pattern() {
-        assert!(T1_PATTERN.is_match("AX T1"));
-        assert!(T1_PATTERN.is_match("T1 BRAVO"));
-        assert!(T1_PATTERN.is_match("SAG T1 FLAIR"));
-        assert!(!T1_PATTERN.is_match("T2 FLAIR"));
+    fn test_t1_3d_pattern() {
+        // 3D pattern is very broad: matches T1, AX, COR, SAG
+        assert!(T1_3D_PATTERN.is_match("AX T1"));
+        assert!(T1_3D_PATTERN.is_match("T1 BRAVO"));
+        assert!(T1_3D_PATTERN.is_match("SAG T1 FLAIR"));
+        assert!(T1_3D_PATTERN.is_match("Ax FSPGR 3D")); // Matches "Ax"
+        assert!(T1_3D_PATTERN.is_match("COR FLAIR")); // Matches "COR"
+        assert!(!T1_3D_PATTERN.is_match("DWI")); // No T1/AX/COR/SAG
+        assert!(!T1_3D_PATTERN.is_match("SWAN")); // No T1/AX/COR/SAG
+    }
+
+    #[test]
+    fn test_t1_2d_pattern() {
+        // 2D pattern is strict: only matches T1
+        assert!(T1_2D_PATTERN.is_match("AX T1"));
+        assert!(T1_2D_PATTERN.is_match("T1 FLAIR"));
+        assert!(!T1_2D_PATTERN.is_match("Ax FSPGR 3D")); // No T1
+        assert!(!T1_2D_PATTERN.is_match("COR FLAIR")); // No T1
+        assert!(!T1_2D_PATTERN.is_match("DWI"));
     }
 }

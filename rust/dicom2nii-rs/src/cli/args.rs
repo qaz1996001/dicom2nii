@@ -51,6 +51,14 @@ pub enum Commands {
 
     /// List supported series types
     List(ListArgs),
+
+    /// Download DICOM files from Orthanc PACS server
+    #[cfg(feature = "download")]
+    Download(Box<DownloadArgs>),
+
+    /// Check and fix DWI/ADC file organization issues
+    #[cfg(feature = "download")]
+    Check(Box<CheckArgs>),
 }
 
 /// Arguments for the rename command
@@ -68,9 +76,9 @@ pub struct RenameArgs {
     #[arg(long)]
     pub overwrite: bool,
 
-    /// Copy files instead of moving them
-    #[arg(long)]
-    pub copy: bool,
+    /// Move files instead of copying (default is copy)
+    #[arg(long, short = 'm')]
+    pub r#move: bool,
 
     /// Run in dry-run mode (no actual file operations)
     #[arg(long)]
@@ -129,12 +137,16 @@ pub struct PipelineArgs {
 #[derive(Parser, Debug)]
 pub struct InfoArgs {
     /// Path to DICOM file or directory
-    #[arg(short, long)]
+    #[arg(short, long, visible_alias = "file")]
     pub path: PathBuf,
 
     /// Show detailed metadata
     #[arg(long)]
     pub detailed: bool,
+
+    /// Output in JSON format
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Arguments for the list command
@@ -147,6 +159,96 @@ pub struct ListArgs {
     /// Show all series types
     #[arg(long)]
     pub all: bool,
+}
+
+/// Arguments for the download command (requires download feature)
+#[cfg(feature = "download")]
+#[derive(Parser, Debug)]
+pub struct DownloadArgs {
+    /// Accession number(s) to download
+    #[arg(short, long, action = clap::ArgAction::Append)]
+    pub accession: Vec<String>,
+
+    /// Input file containing accession numbers (one per line)
+    #[arg(long)]
+    pub input_file: Option<PathBuf>,
+
+    /// Output directory for downloaded DICOM files
+    #[arg(short, long)]
+    pub output: PathBuf,
+
+    /// Orthanc server URL (e.g., http://localhost:8042)
+    #[arg(long)]
+    pub url: Option<String>,
+
+    /// Analysis API URL for series type detection
+    #[arg(long)]
+    pub analyze_url: Option<String>,
+
+    /// Target AET for C-MOVE operations
+    #[arg(long)]
+    pub target_aet: Option<String>,
+
+    /// PACS modality name configured in Orthanc
+    #[arg(long)]
+    pub modality: Option<String>,
+
+    /// Orthanc username for authentication
+    #[arg(long)]
+    pub username: Option<String>,
+
+    /// Orthanc password for authentication
+    #[arg(long)]
+    pub password: Option<String>,
+
+    /// Configuration file path
+    #[arg(long)]
+    pub config: Option<PathBuf>,
+
+    /// Maximum concurrent downloads
+    #[arg(long)]
+    pub concurrency: Option<usize>,
+
+    /// Path to dcm2niix executable
+    #[arg(long)]
+    pub dcm2niix_path: Option<String>,
+
+    /// CSV report output path
+    #[arg(long)]
+    pub report_csv: Option<PathBuf>,
+
+    /// JSON report output path
+    #[arg(long)]
+    pub report_json: Option<PathBuf>,
+
+    /// Skip NIfTI conversion (download DICOM only)
+    #[arg(long)]
+    pub no_convert: bool,
+
+    /// Keep DICOM files after conversion
+    #[arg(long)]
+    pub no_delete_dicom: bool,
+}
+
+/// Arguments for the check command (requires download feature)
+#[cfg(feature = "download")]
+#[derive(Parser, Debug)]
+pub struct CheckArgs {
+    /// Input directory to check for DWI/ADC issues
+    #[arg(short, long)]
+    pub input: PathBuf,
+
+    /// Run in dry-run mode (preview changes without modifying files)
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// CSV report output path
+    #[arg(long)]
+    pub report_csv: Option<PathBuf>,
+
+    /// JSON report output path
+    #[arg(long)]
+    pub report_json: Option<PathBuf>,
 }
 
 impl Cli {

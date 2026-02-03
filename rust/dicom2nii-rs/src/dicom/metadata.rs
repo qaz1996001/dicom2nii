@@ -211,6 +211,7 @@ impl DicomMetadata {
     }
 
     /// Check if CUBE sequence
+    /// Python: checks pulse_sequence_name (0x19, 0x109C) for "CUBE"
     pub fn is_cube(&self) -> bool {
         self.pulse_sequence_name
             .as_ref()
@@ -218,7 +219,8 @@ impl DicomMetadata {
             .unwrap_or(false)
     }
 
-    /// Check if BRAVO/FSPGR sequence
+    /// Check if BRAVO/FSPGR sequence (GE T1-weighted 3D)
+    /// Python: checks pulse_sequence_name (0x19, 0x109C) for "BRAVO" or "FSPGR"
     pub fn is_bravo(&self) -> bool {
         self.pulse_sequence_name
             .as_ref()
