@@ -1,7 +1,7 @@
 {
   "permissions": {
     "allow": [
-       "Read",
+      "Read",
       "Bash(ls *)",
       "Bash(cat *)",
       "Bash(grep *)",
@@ -21,7 +21,10 @@
       "Bash(pip list)",
       "Bash(tree:*)",
       "Bash(wc:*)",
-      "Bash(xargs ls:*)"
+      "Bash(xargs ls:*)",
+      "Bash(dir /b \"D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\dicom2nii-rust-migration-qGtG7\")",
+      "Bash(cargo check:*)",
+      "Bash(cargo update:*)"
     ],
     "additionalDirectories": [
       "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\dicom2nii-rust-migration-qGtG7",
