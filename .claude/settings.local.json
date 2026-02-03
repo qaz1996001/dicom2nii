@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+       "Read",
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(grep *)",
+      "Bash(find *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(echo *)",
+      "Bash(pwd)",
+      "Bash(cd *)",
+      "Bash(git status)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(git branch *)",
+      "Bash(python --version)",
+      "Bash(node --version)",
+      "Bash(npm list *)",
+      "Bash(pip list)",
+      "Bash(tree:*)",
+      "Bash(wc:*)",
+      "Bash(xargs ls:*)"
+    ],
+    "additionalDirectories": [
+      "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\dicom2nii-rust-migration-qGtG7",
+      "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\claud-eintegrate-dicom-cli-K3AGz"
+    ]
+  }
+}
