@@ -59,3 +59,10 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+nul
+
+# MCP tool cache
+.serena/
+
+# External binaries (use Git LFS if needed)
+dcm2niix/
