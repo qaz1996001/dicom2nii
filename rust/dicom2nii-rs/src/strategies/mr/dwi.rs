@@ -110,14 +110,8 @@ impl ProcessingStrategy for DwiProcessingStrategy {
         // Get the series name based on b-value
         let series = self.get_dwi_series_name(metadata);
 
-        // Check if this is a synthseg-eligible DWI0
-        if series == MRSeriesRenameEnum::DWI0 && metadata.is_original() {
-            return Ok(ProcessingResult::matched_with_metadata(
-                MRSeriesRenameEnum::SynthsegDWI0OriginalDWI.to_string(),
-                "synthseg_eligible",
-            ));
-        }
-
+        // Python DWI strategy returns DWI0/DWI1000 directly without synthseg transformation
+        // synthseg_DWI0_original_DWI enum exists in config but is NOT used in Python DWI strategy
         Ok(ProcessingResult::matched(series.to_string()))
     }
 

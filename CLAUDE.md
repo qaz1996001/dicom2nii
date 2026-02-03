@@ -167,6 +167,7 @@ npm test
 | 2026-02-03 | Using `.min().max()` for clamping | Use `.clamp(min, max)` instead |
 | 2026-02-03 | Build script expects global `maturin` command, suggests `pip install maturin` | Use `uv run maturin` instead; maturin is a dev dependency accessed via `uv sync --all-extras` |
 | 2026-02-03 | T2 FLAIR `is_t2_flair()` uses TR range (5990-10000) which Python doesn't check | Python T2 get_flair() only checks: `TE >= 80` + `Inversion Time exists` → FLAIR. Don't add TR threshold for T2 FLAIR |
+| 2026-02-03 | DWI strategy adds `synthseg_DWI0_original_DWI` transformation when `is_original()` is true | Python DWI strategy returns `DWI0`/`DWI1000` directly without any synthseg transformation. The enum exists but is NOT used in Python `DwiProcessingStrategy` |
 
 ### Prohibited Actions
 - Use `pip install` (use `uv add` instead)
@@ -182,6 +183,7 @@ npm test
 - Modify Python strategy matching logic in Rust without explicit user approval
 - Check `series_description` in `is_bravo()`/`is_cube()` (must use `pulse_sequence_name` only)
 - Expect dev dependencies (maturin, pytest, ruff) to be globally installed (use `uv run <tool>` or `uvx <tool>`)
+- Add enum transformations in Rust that don't exist in Python (e.g., DWI0 → synthseg_DWI0_original_DWI)
 
 ## Architecture
 
