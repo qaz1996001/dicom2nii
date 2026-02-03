@@ -9,14 +9,29 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 use dicom2nii::cli::{Cli, Commands};
 
 fn main() -> Result<()> {
-    // Initialize logging
+    // Parse CLI arguments first to get verbose/quiet flags
+    let cli = Cli::parse();
+
+    // Determine log level based on flags
+    // -v/--verbose: info level (shows per-file details)
+    // -q/--quiet: error level only
+    // default: warn level (only summary, no per-file logs)
+    let log_level = if cli.quiet {
+        "error"
+    } else if cli.verbose {
+        "info"
+    } else {
+        "warn"
+    };
+
+    // Initialize logging with appropriate level
+    let filter = EnvFilter::from_default_env()
+        .add_directive(format!("dicom2nii={}", log_level).parse()?);
+
     tracing_subscriber::registry()
         .with(fmt::layer())
-        .with(EnvFilter::from_default_env().add_directive("dicom2nii=info".parse()?))
+        .with(filter)
         .init();
-
-    // Parse CLI arguments
-    let cli = Cli::parse();
 
     // Set thread count if specified
     if let Some(workers) = cli.workers {

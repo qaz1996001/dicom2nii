@@ -3,7 +3,7 @@ resolver = "2"
 members = ["rust/dicom2nii-rs", "rust/dicom-download"]
 
 [workspace.package]
-version = "3.0.0"
+version = "3.0.3"
 edition = "2021"
 license = "MIT"
 authors = ["Brain Parcellation Team"]

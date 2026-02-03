@@ -83,6 +83,10 @@ pub struct RenameArgs {
     /// Run in dry-run mode (no actual file operations)
     #[arg(long)]
     pub dry_run: bool,
+
+    /// CSV report output path (includes organized/skipped/failed file details)
+    #[arg(long)]
+    pub report_csv: Option<PathBuf>,
 }
 
 /// Arguments for the convert command

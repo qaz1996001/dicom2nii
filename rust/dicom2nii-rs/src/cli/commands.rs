@@ -6,13 +6,16 @@ use crate::cli::args::*;
 use crate::config::{
     EnumExt, MRSeriesRenameEnum, ModalityEnum, T1SeriesRenameEnum, T2SeriesRenameEnum,
 };
-use crate::manager::{ConvertManager, SeriesOrganizer};
+use crate::manager::{ConvertManager, OrganizeResult, SeriesOrganizer};
 use crate::nifti::NiftiConverter;
 use crate::strategies::StrategyRegistry;
 use crate::utils::fs::{collect_dicom_files, ensure_dir, remove_dir_if_exists};
 use crate::utils::ProcessingTimer;
 
 use anyhow::{Context, Result};
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::Path;
 use std::sync::Arc;
 use tracing::{info, warn};
 
@@ -104,6 +107,12 @@ pub fn rename(args: RenameArgs) -> Result<()> {
         if result.failed.len() > 10 {
             println!("  ... and {} more", result.failed.len() - 10);
         }
+    }
+
+    // Write CSV report if requested
+    if let Some(csv_path) = &args.report_csv {
+        write_organize_csv_report(&result, csv_path)?;
+        println!("\nCSV report written to: {:?}", csv_path);
     }
 
     Ok(())
@@ -213,6 +222,7 @@ pub fn pipeline(args: PipelineArgs) -> Result<()> {
         overwrite: args.overwrite,
         r#move: false, // Always copy in pipeline to preserve originals
         dry_run: false,
+        report_csv: None, // No CSV report in pipeline mode
     };
     rename(rename_args).context("Failed to organize DICOM files")?;
 
@@ -644,6 +654,56 @@ pub fn check(args: CheckArgs) -> Result<()> {
     })
 }
 
+/// Write organize result to CSV file
+fn write_organize_csv_report(result: &OrganizeResult, path: impl AsRef<Path>) -> Result<()> {
+    let path = path.as_ref();
+
+    // Create parent directory if it doesn't exist
+    if let Some(parent) = path.parent() {
+        ensure_dir(parent)?;
+    }
+
+    let file = File::create(path).with_context(|| format!("Failed to create CSV file: {:?}", path))?;
+    let mut writer = BufWriter::new(file);
+
+    // Write header
+    writeln!(writer, "Status,Source,Destination,SeriesName,Reason")?;
+
+    // Write entries
+    for entry in &result.entries {
+        let source = escape_csv_field(&entry.source.to_string_lossy());
+        let dest = entry
+            .destination
+            .as_ref()
+            .map(|p| escape_csv_field(&p.to_string_lossy()))
+            .unwrap_or_default();
+        let series = entry
+            .series_name
+            .as_ref()
+            .map(|s| escape_csv_field(s))
+            .unwrap_or_default();
+        let reason = entry
+            .reason
+            .as_ref()
+            .map(|s| escape_csv_field(s))
+            .unwrap_or_default();
+
+        writeln!(writer, "{},{},{},{},{}", entry.status, source, dest, series, reason)?;
+    }
+
+    writer.flush()?;
+    Ok(())
+}
+
+/// Escape a field for CSV (handle commas, quotes, newlines)
+fn escape_csv_field(s: &str) -> String {
+    if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,5 +715,13 @@ mod tests {
             all: true,
         };
         assert!(list(args).is_ok());
+    }
+
+    #[test]
+    fn test_escape_csv_field() {
+        assert_eq!(escape_csv_field("simple"), "simple");
+        assert_eq!(escape_csv_field("has,comma"), "\"has,comma\"");
+        assert_eq!(escape_csv_field("has\"quote"), "\"has\"\"quote\"");
+        assert_eq!(escape_csv_field("has\nnewline"), "\"has\nnewline\"");
     }
 }
