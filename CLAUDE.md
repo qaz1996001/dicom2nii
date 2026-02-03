@@ -152,6 +152,9 @@ npm test
 ### Error Behavior Log
 | Date | Error Behavior | Correct Approach |
 |------|----------------|------------------|
+| 2026-02-03 | T1 pattern only matches `".*(T1).*"` - missed FSPGR/SPGR series | Python uses different patterns: 3D=`".*(T1\|AX\|COR\|SAG).*"` (broad), 2D=`".*(T1).*"` (strict). Always read Python `dicom_rename_mr.py` first |
+| 2026-02-03 | `is_bravo()` checks series_description for FSPGR | Only check `pulse_sequence_name` (GE private tag 0x19,0x109C), not series_description. Follow Python `get_bravo()` logic exactly |
+| 2026-02-03 | Implementing Rust strategy without reading Python reference | Always read `python/dicom2nii/convert/dicom_rename_mr.py` to understand original matching logic before implementing Rust equivalent |
 | 2026-02-03 | Rust regex with look-around `(?<!e)(ADC)` | Rust regex crate doesn't support look-around; use simple pattern + exclusion in helper function |
 | 2026-02-03 | Using `openjp2` crate on Windows | Use `openjpeg-sys` feature instead (openjp2 uses POSIX `posix_memalign` unavailable on Windows/mingw) |
 | 2026-02-03 | Manual `impl Default` for struct with all Option/Vec fields | Use `#[derive(Default)]` instead |
@@ -173,6 +176,9 @@ npm test
 - Use Rust regex look-around syntax (not supported)
 - Use `openjp2` crate on Windows (use `openjpeg-sys` feature)
 - Write platform-specific path tests with string comparison
+- Implement Rust strategy without first reading Python `dicom_rename_mr.py` reference
+- Modify Python strategy matching logic in Rust without explicit user approval
+- Check `series_description` in `is_bravo()`/`is_cube()` (must use `pulse_sequence_name` only)
 
 ## Architecture
 
