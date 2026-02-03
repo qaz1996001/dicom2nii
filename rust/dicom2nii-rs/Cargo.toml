@@ -1,0 +1,94 @@
+[package]
+name = "dicom2nii"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "High-performance DICOM to NIfTI converter with Python and Node.js bindings"
+keywords = ["dicom", "nifti", "medical-imaging", "neuroimaging", "pyo3", "napi-rs"]
+categories = ["science", "command-line-utilities"]
+
+[lib]
+name = "dicom2nii"
+crate-type = ["cdylib", "rlib", "staticlib"]
+
+[[bin]]
+name = "dicom2nii"
+path = "src/main.rs"
+
+[dependencies]
+# DICOM processing
+dicom.workspace = true
+dicom-core.workspace = true
+dicom-object.workspace = true
+dicom-dictionary-std.workspace = true
+
+# NIfTI processing
+nifti.workspace = true
+
+# Data processing
+ndarray.workspace = true
+num-traits.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+# Directories
+dirs.workspace = true
+
+# Parallel processing
+rayon.workspace = true
+crossbeam.workspace = true
+num_cpus.workspace = true
+
+# CLI
+clap.workspace = true
+
+# File system
+walkdir.workspace = true
+glob.workspace = true
+
+# Regex
+regex.workspace = true
+lazy_static.workspace = true
+
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Logging
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# Progress bar
+indicatif.workspace = true
+
+# Python bindings (optional)
+pyo3 = { workspace = true, optional = true }
+
+# Node.js bindings (optional)
+napi = { workspace = true, optional = true }
+napi-derive = { workspace = true, optional = true }
+
+[features]
+default = []
+python = ["pyo3"]
+node = ["napi", "napi-derive"]
+full = ["python", "node"]
+
+[dev-dependencies]
+tempfile.workspace = true
+criterion.workspace = true
+
+# [[bench]]
+# name = "convert_benchmark"
+# harness = false
+# TODO: Enable when benchmark file is created
+
+[package.metadata.maturin]
+features = ["python"]
+python-source = "python"
+module-name = "dicom2nii._native"
