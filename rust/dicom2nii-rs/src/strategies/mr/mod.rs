@@ -25,6 +25,6 @@ pub use mra::{
     MravrNeckProcessingStrategy,
 };
 pub use resting::RestingProcessingStrategy;
-pub use swan::SwanProcessingStrategy;
+pub use swan::{ESwanProcessingStrategy, SwanProcessingStrategy};
 pub use t1::T1ProcessingStrategy;
 pub use t2::T2ProcessingStrategy;
