@@ -4,12 +4,26 @@
 //! When the `embed-dcm2niix` feature is enabled, the appropriate platform-specific
 //! binary is compiled into the executable and extracted to a system temp directory
 //! on first use.
+//!
+//! # Setup Required
+//!
+//! Before building with `--features embed-dcm2niix`, you must download the
+//! dcm2niix binaries and place them in the `dcm2niix/` directory:
+//!
+//! ```text
+//! dcm2niix/
+//! ├── dcm2niix_win/dcm2niix.exe  (Windows)
+//! ├── dcm2niix_lnx/dcm2niix      (Linux)
+//! └── dcm2niix_mac/dcm2niix      (macOS)
+//! ```
+//!
+//! Download from: <https://github.com/rordenlab/dcm2niix/releases>
 
 use anyhow::{Context, Result};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 // Embedded binary data - conditionally included based on feature and target OS
 #[cfg(all(feature = "embed-dcm2niix", target_os = "windows"))]
@@ -30,6 +44,10 @@ static EMBEDDED_DCM2NIIX: &[u8] = &[];
     not(any(target_os = "windows", target_os = "linux", target_os = "macos"))
 ))]
 static EMBEDDED_DCM2NIIX: &[u8] = &[];
+
+/// Minimum valid size for a dcm2niix binary (real binaries are typically 1-2MB+)
+/// Placeholder files are much smaller than this threshold.
+const MIN_VALID_BINARY_SIZE: usize = 100_000; // 100KB minimum
 
 /// Get the binary name for the current platform
 fn get_binary_name() -> &'static str {
@@ -52,12 +70,19 @@ fn get_cache_dir() -> PathBuf {
     std::env::temp_dir().join("dicom2nii")
 }
 
-/// Check if an embedded binary is available
+/// Check if an embedded binary is available and valid
 ///
-/// Returns `true` if the `embed-dcm2niix` feature is enabled and a binary
-/// for the current platform is embedded.
+/// Returns `true` if the `embed-dcm2niix` feature is enabled and a valid binary
+/// for the current platform is embedded. Placeholder files (< 100KB) are rejected.
 pub fn has_embedded_binary() -> bool {
-    !EMBEDDED_DCM2NIIX.is_empty()
+    EMBEDDED_DCM2NIIX.len() >= MIN_VALID_BINARY_SIZE
+}
+
+/// Check if the embedded binary appears to be a placeholder
+///
+/// Returns `true` if the binary is too small to be a real dcm2niix executable.
+pub fn is_placeholder_binary() -> bool {
+    !EMBEDDED_DCM2NIIX.is_empty() && EMBEDDED_DCM2NIIX.len() < MIN_VALID_BINARY_SIZE
 }
 
 /// Get the size of the embedded binary
@@ -79,7 +104,24 @@ pub fn embedded_binary_size() -> usize {
 /// # Caching Behavior
 /// - If the cached binary exists and matches the embedded size, it's reused
 /// - If the sizes differ (e.g., after version update), the binary is re-extracted
+///
+/// # Errors
+/// - Returns an error if no valid binary is embedded (placeholder or empty)
+/// - Returns an error if extraction fails due to filesystem permissions
 pub fn extract_embedded_dcm2niix() -> Result<PathBuf> {
+    if is_placeholder_binary() {
+        warn!(
+            "Embedded dcm2niix is a placeholder ({} bytes). \
+             Download the real binary from https://github.com/rordenlab/dcm2niix/releases \
+             and place it in dcm2niix/dcm2niix_{{win,lnx,mac}}/",
+            EMBEDDED_DCM2NIIX.len()
+        );
+        anyhow::bail!(
+            "Embedded dcm2niix binary is a placeholder. \
+             Please download the real binary and rebuild with --features embed-dcm2niix"
+        );
+    }
+
     if !has_embedded_binary() {
         anyhow::bail!("No embedded dcm2niix binary available for this platform");
     }
