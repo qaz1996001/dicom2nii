@@ -58,7 +58,9 @@
       "Bash(rmdir:*)",
       "Bash(*dicom2nii.exe *)",
       "Bash(RUST_LOG=dicom2nii::manager::series_organizer=debug ./dicom2nii.exe rename:*)",
-      "Bash(D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\target\\\\release\\\\dicom2nii.exe rename:*)"
+      "Bash(D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\target\\\\release\\\\dicom2nii.exe rename:*)",
+      "Bash(\"D:/00_Chen/Task04_git_shh/dicom2nii/claude-evaluate-pyo3-rust-Chiqg/target/release/dicom2nii.exe\" rename --help)",
+      "Bash(powershell.exe -Command \"& ''D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\target\\\\release\\\\dicom2nii.exe'' rename --input ''D:\\\\00_Chen\\\\Task08\\\\data\\\\error_case\\\\raw\\\\11625465_21302230104'' --output ''E:\\\\rename_dicom_test'' --report-csv ''E:\\\\rename_dicom_test\\\\report.csv''\")"
     ],
     "additionalDirectories": [
       "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\dicom2nii-rust-migration-qGtG7",
