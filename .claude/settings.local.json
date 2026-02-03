@@ -24,11 +24,69 @@
       "Bash(xargs ls:*)",
       "Bash(dir /b \"D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\dicom2nii-rust-migration-qGtG7\")",
       "Bash(cargo check:*)",
-      "Bash(cargo update:*)"
+      "Bash(cargo update:*)",
+      "Bash(dir:*)",
+      "Bash(git ls-tree:*)",
+      "mcp__serena__list_memories",
+      "mcp__serena__activate_project",
+      "Bash(cargo clippy:*)",
+      "mcp__serena__write_memory",
+      "Bash(cargo test:*)",
+      "Bash(rustup target list:*)",
+      "Bash(rustup target add:*)",
+      "Bash(cargo build:*)",
+      "Bash(cargo tree:*)",
+      "WebSearch",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(cargo fmt:*)",
+      "WebFetch(domain:crates.io)",
+      "WebFetch(domain:docs.rs)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(powershell -ExecutionPolicy Bypass -File *)",
+      "mcp__serena__think_about_collected_information",
+      "mcp__serena__think_about_whether_you_are_done",
+      "Bash(findstr:*)",
+      "Bash(cargo clean:*)",
+      "Bash(uv run *)",
+      "Bash(uvx *)",
+      "Bash(uv sync *)",
+      "Bash(uv add *)",
+      "Bash(set:*)",
+      "Bash(RUST_LOG=*)",
+      "Bash(rmdir:*)",
+      "Bash(*dicom2nii.exe *)",
+      "Bash(RUST_LOG=dicom2nii::manager::series_organizer=debug ./dicom2nii.exe rename:*)",
+      "Bash(D:\\\\00_Chen\\\\Task04_git_shh\\\\dicom2nii\\\\claude-evaluate-pyo3-rust-Chiqg\\\\target\\\\release\\\\dicom2nii.exe rename:*)"
     ],
     "additionalDirectories": [
       "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\dicom2nii-rust-migration-qGtG7",
-      "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\claud-eintegrate-dicom-cli-K3AGz"
+      "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\claud-eintegrate-dicom-cli-K3AGz",
+      "D:\\00_Chen\\Task04_git_shh\\dicom2nii\\dicom_download_cli"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "Check if this Bash command violates CLAUDE.md rules:\n\nCommand: $TOOL_INPUT\n\nViolations to check:\n1. Using 'python' directly instead of 'uv run python' (VIOLATION: must use uv run)\n2. Using 'pip install' instead of 'uv add' (VIOLATION: must use uv add)\n3. Using 'maturin' directly instead of 'uv run maturin' (VIOLATION: must use uv run maturin)\n4. Using 'pytest' directly instead of 'uv run pytest' (VIOLATION: must use uv run pytest)\n5. Using 'ruff' directly instead of 'uvx ruff' (VIOLATION: must use uvx ruff)\n6. Using 'pyright' directly instead of 'uvx pyright' (VIOLATION: must use uvx pyright)\n\nExceptions (NOT violations):\n- 'python --version' is OK\n- Commands that already use 'uv run' or 'uvx' are OK\n- Rust commands (cargo, rustc) are OK\n- Git commands are OK\n- System commands (ls, dir, cat, grep, etc.) are OK\n\nRespond with JSON: {\"decision\": \"allow\"} if OK, or {\"decision\": \"block\", \"reason\": \"<explain violation and correct command>\"} if violation found."
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "Check if the user's request involves modifying Rust MR strategy code.\n\nUser message: $ARGUMENTS\n\nIf the request involves:\n1. Implementing or modifying Rust strategies in rust/dicom2nii-rs/src/strategies/\n2. Adding new MR series patterns or classification logic\n3. Fixing T1/T2/DWI/ADC or other MR strategy matching\n\nThen the assistant MUST first read the Python reference at python/dicom2nii/convert/dicom_rename_mr.py before making any changes.\n\nRespond with JSON:\n- If Rust strategy work detected: {\"decision\": \"allow\", \"message\": \"<user-prompt-submit-hook>\\n⚠️ CLAUDE.MD RULE: Before modifying Rust strategies, you MUST first read python/dicom2nii/convert/dicom_rename_mr.py to understand the Python reference implementation.\\n</user-prompt-submit-hook>\"}\n- If not strategy work: {\"decision\": \"allow\"}"
+          }
+        ]
+      }
     ]
   }
 }
