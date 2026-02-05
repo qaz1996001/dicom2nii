@@ -1,0 +1,89 @@
+[workspace]
+resolver = "2"
+members = ["rust/dicom2nii-rs", "rust/dicom-download"]
+
+[workspace.package]
+version = "3.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Brain Parcellation Team"]
+repository = "https://github.com/qaz1996001/brain-parcellation"
+
+[workspace.dependencies]
+# DICOM processing - use latest version with Windows-compatible codecs
+# Using native_windows to avoid openjp2's posix_memalign issue on Windows/mingw
+# Disable default features to avoid rav1e (AVIF) which requires Rust 2024 edition
+dicom = { version = "0.8", default-features = false, features = ["inventory-registry"] }
+dicom-core = "0.8"
+dicom-object = "0.8"
+dicom-dictionary-std = "0.8"
+dicom-transfer-syntax-registry = { version = "0.8", default-features = false, features = ["native_windows", "openjpeg-sys"] }
+
+# NIfTI processing
+nifti = "0.17"
+
+# Data processing
+ndarray = "0.15"
+num-traits = "0.2"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+
+# Directories
+dirs = "5.0"
+
+# Parallel processing
+rayon = "1.10"
+crossbeam = "0.8"
+num_cpus = "1.16"
+
+# CLI
+clap = { version = "4.4", features = ["derive"] }
+
+# File system
+walkdir = "2.4"
+glob = "0.3"
+
+# Regex
+regex = "1.10"
+lazy_static = "1.4"
+
+# Error handling
+thiserror = "1.0"
+anyhow = "1.0"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Progress bar
+indicatif = "0.17"
+
+# Python bindings
+pyo3 = { version = "0.21", features = ["extension-module", "abi3-py39"] }
+
+# Node.js bindings
+napi = { version = "2.16", features = ["async", "napi8", "tokio_rt"] }
+napi-derive = "2.16"
+
+# Async runtime (for Node.js bindings)
+tokio = { version = "1.0", features = ["rt", "rt-multi-thread"] }
+
+# Async utilities
+futures = "0.3"
+
+# Testing
+tempfile = "3.10"
+criterion = "0.5"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true
+
+[profile.dev]
+opt-level = 1
+

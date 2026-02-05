@@ -3,6 +3,7 @@
 */.ipynb_checkpoints/*
 /.venv/
 /javascript/node_modules/
+/node_modules/
 /back/
 cache/
 output/
@@ -23,3 +24,47 @@ yarn-error.log*
 .doit.db
 *.py[cod]
 /.env
+
+# Rust/Cargo
+/target/
+rust/dicom2nii-rs/target/
+**/*.rs.bk
+Cargo.lock
+
+# Python build artifacts
+__pycache__/
+*.so
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Maturin build
+/python/src/dicom2nii/_native.cp*.so
+/python/src/dicom2nii/_native.cp*.pyd
+*.whl
+
+# NAPI-RS build
+*.node
+/node/index.js
+/node/index.d.ts
+
+# IDE
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+nul
+
+# MCP tool cache
+.serena/
+
+# External binaries (keep README, ignore actual binaries)
+dcm2niix/*
+!dcm2niix/README.md
+target/
