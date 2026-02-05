@@ -197,12 +197,13 @@ dicom2nii/
 ├── rust/dicom2nii-rs/        # Rust core library
 │   └── src/
 │       ├── lib.rs            # Core library entry
-│       ├── config/           # Enums, settings
+│       ├── config/           # Enums, settings, loader
 │       ├── dicom/            # DICOM reader, metadata
 │       ├── strategies/       # MR processing strategies
 │       ├── manager/          # ConvertManager
 │       ├── nifti/            # NIfTI converter
-│       └── python/           # PyO3 bindings (feature)
+│       ├── postprocess/      # NIfTI/DICOM 後處理
+│       ├── python/           # PyO3 bindings (feature)
 │       └── node/             # NAPI-RS bindings (feature)
 │
 ├── python/                   # Python package
@@ -241,6 +242,10 @@ ProcessingStrategy (abstract)
 | `python/dicom2nii/convert/base.py` | Python abstract strategy base |
 | `python/dicom2nii/convert/config.py` | Python enum definitions (300+ values) |
 | `python/dicom2nii/convert/dicom_rename_mr.py` | Python MR strategies + ConvertManager |
+| `rust/dicom2nii-rs/src/config/loader.rs` | 配置載入邏輯 (ConfigLoader) |
+| `rust/dicom2nii-rs/src/postprocess/traits.rs` | Postprocess trait 定義 |
+| `claudedocs/postprocess-implementation-plan.md` | Postprocess 實作計畫 |
+| `claudedocs/unified-config-design.md` | 統一配置系統設計 |
 
 ### Pipeline
 1. **MR Rename** -> 2. **Post-process** -> 3. **List DICOM** -> 4. **Convert NIfTI**
@@ -326,3 +331,97 @@ uv run maturin build --release --features python
 # Node.js native module
 napi build --platform --release --features node
 ```
+
+## Configuration System
+
+### 配置載入優先順序
+```
+CLI 參數 > 環境變數 > --config 指定檔案 > bin 同路徑 TOML > 預設值
+```
+
+### Settings 結構 (config/settings.rs)
+```rust
+pub struct Settings {
+    pub general: GeneralSettings,    // 跨命令共用
+    pub rename: RenameSettings,      // rename 命令專屬
+    pub convert: ConvertSettings,    // convert 命令專屬
+    pub pipeline: PipelineSettings,  // pipeline 命令專屬
+    pub download: DownloadSettings,  // download 命令專屬
+    pub check: CheckSettings,        // check 命令專屬
+}
+```
+
+### ConfigLoader (config/loader.rs)
+```rust
+impl ConfigLoader {
+    /// 載入順序: CLI path → bin 同路徑 → 建立預設
+    pub fn load(cli_config_path: Option<&Path>) -> Result<Settings>;
+
+    /// 合併環境變數 (ORTHANC_URL, ORTHANC_USERNAME, ORTHANC_PASSWORD)
+    pub fn load_with_env(cli_config_path: Option<&Path>) -> Result<Settings>;
+}
+```
+
+### 配置結構對照表
+| 舊結構 (頂層) | 新結構 (內嵌) |
+|--------------|--------------|
+| `[filesystem]` | `[rename.filesystem]`, `[convert.filesystem]` |
+| `[postprocess]` | `[convert.postprocess]` |
+| `[thresholds.file_size]` | `[convert.thresholds]` |
+| `[dcm2niix]` | `[convert.dcm2niix]` |
+
+完整設計見 `claudedocs/unified-config-design.md`
+
+## Postprocess Implementation
+
+### 進度狀態: ✅ 100% Complete
+- ✅ `PostprocessSettings` 配置結構已存在
+- ✅ `FileSizeThresholds` 閾值設定已存在
+- ✅ Postprocess traits 已定義 (`NiftiPostprocessStrategy`, `DicomPostprocessStrategy`)
+- ✅ NIfTI 後處理策略已實作 (ADC, SWAN, T1, T2, DWI)
+- ✅ DICOM 後處理策略已實作 (Age/Time Fix, ADC Header)
+- ✅ 整合測試已完成 (25 tests)
+
+### 目錄結構
+```text
+rust/dicom2nii-rs/src/postprocess/
+├── mod.rs                    # 模組入口 + 公開導出
+├── traits.rs                 # Trait 定義 + 輔助函數
+├── nifti/
+│   ├── mod.rs               # NiftiPostProcessManager + helpers
+│   ├── adc.rs               # ADC header 複製自 DWI0 (使用 nifti 0.17 WriterOptions)
+│   ├── swan.rs              # SWAN 檔案清理 + 重命名
+│   ├── t1.rs                # T1 檔案清理 + 重命名
+│   ├── t2.rs                # T2 檔案清理 + 重命名
+│   └── dwi.rs               # DWI 檔案清理 + 重命名
+└── dicom/
+    ├── mod.rs               # DicomPostProcessManager
+    ├── age_time_fix.rs      # Age/Time 格式驗證 + 修正
+    └── adc_header.rs        # ADC DICOM 空間 header 複製
+
+rust/dicom2nii-rs/tests/
+└── postprocess_integration.rs   # 25 整合測試
+```
+
+### CLI 整合
+```bash
+# 執行後處理 (預設啟用)
+dicom2nii convert --input <path> --output <path>
+
+# 跳過後處理
+dicom2nii convert --input <path> --output <path> --skip-postprocess
+```
+
+### 關鍵常數
+```rust
+pub const CHAR_OFFSET: u8 = 95;  // 'a'(97) - 95 = 2, 用於後綴轉換
+
+// 檔案大小閾值 (KB)
+ADC: 100, DWI: 100, SWAN: 800, T1: 800, T2: 800
+```
+
+### 依賴更新
+- `nifti` crate: 0.15 → 0.17 (支援 WriterOptions)
+- `ndarray` crate: 0.16.1 (nifti 0.17 依賴)
+
+完整狀態見 `claudedocs/postprocess-implementation-status.md`

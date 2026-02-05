@@ -3,7 +3,7 @@ resolver = "2"
 members = ["rust/dicom2nii-rs", "rust/dicom-download"]
 
 [workspace.package]
-version = "3.0.3"
+version = "3.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["Brain Parcellation Team"]
@@ -20,7 +20,7 @@ dicom-dictionary-std = "0.8"
 dicom-transfer-syntax-registry = { version = "0.8", default-features = false, features = ["native_windows", "openjpeg-sys"] }
 
 # NIfTI processing
-nifti = "0.15"
+nifti = "0.17"
 
 # Data processing
 ndarray = "0.15"

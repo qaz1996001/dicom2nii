@@ -64,6 +64,7 @@ nul
 # MCP tool cache
 .serena/
 
-# External binaries (use Git LFS if needed)
-dcm2niix/
+# External binaries (keep README, ignore actual binaries)
+dcm2niix/*
+!dcm2niix/README.md
 target/

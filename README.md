@@ -143,6 +143,49 @@ dicom2nii convert \
 dicom2nii --help
 ```
 
+## Configuration
+
+### Config File Location
+CLI 自動從執行檔同路徑載入 `dicom2nii.toml`，不存在則建立預設配置。
+
+### Priority Order (優先順序)
+```
+CLI 參數 > 環境變數 > --config 指定檔案 > bin 同路徑 TOML > 預設值
+```
+
+### Example Configuration
+```toml
+[general]
+default_workers = 4
+log_level = "info"
+
+[rename]
+overwrite = false
+dry_run = false
+
+[convert]
+overwrite = false
+
+[convert.postprocess]
+enabled = true
+cleanup_small_files = true
+adc_header_correction = true
+
+[convert.thresholds]
+adc = 100      # KB
+dwi = 100      # KB
+swan = 800     # KB
+t1 = 800       # KB
+t2 = 800       # KB
+
+[download]
+orthanc_url = ""           # 或 ORTHANC_URL 環境變數
+concurrency = 3
+series_whitelist = ["ADC", "DWI", "DWI0", "DWI1000", "SWAN", "T1BRAVO_AXI", "T2FLAIR_AXI"]
+```
+
+See `claudedocs/unified-config-design.md` for complete TOML structure.
+
 ## Supported Series Types
 
 ### MR Sequences
