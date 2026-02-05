@@ -92,7 +92,9 @@ impl ProcessingStrategy for AdcProcessingStrategy {
             return Ok(ProcessingResult::NotMatched);
         }
 
-        Ok(ProcessingResult::matched(MRSeriesRenameEnum::ADC.to_string()))
+        Ok(ProcessingResult::matched(
+            MRSeriesRenameEnum::ADC.to_string(),
+        ))
     }
 
     fn get_pattern(&self) -> Option<&Regex> {

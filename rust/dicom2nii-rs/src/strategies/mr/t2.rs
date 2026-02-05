@@ -270,7 +270,7 @@ mod tests {
         assert!(FLAIR_PATTERN.is_match("T2 FLAIR"));
         assert!(FLAIR_PATTERN.is_match("FLAIR"));
         assert!(FLAIR_PATTERN.is_match("AX FLAIR"));
-        assert!(FLAIR_PATTERN.is_match("flair"));  // case insensitive
+        assert!(FLAIR_PATTERN.is_match("flair")); // case insensitive
         assert!(!FLAIR_PATTERN.is_match("T2"));
         assert!(!FLAIR_PATTERN.is_match("T1 BRAVO"));
     }
@@ -278,9 +278,13 @@ mod tests {
     #[test]
     fn test_is_flair_from_description() {
         // Python checks series_description for FLAIR first
-        assert!(T2ProcessingStrategy::is_flair_from_description("T2 FLAIR AXI"));
+        assert!(T2ProcessingStrategy::is_flair_from_description(
+            "T2 FLAIR AXI"
+        ));
         assert!(T2ProcessingStrategy::is_flair_from_description("FLAIR"));
-        assert!(T2ProcessingStrategy::is_flair_from_description("AX T2 FLAIR"));
+        assert!(T2ProcessingStrategy::is_flair_from_description(
+            "AX T2 FLAIR"
+        ));
         assert!(!T2ProcessingStrategy::is_flair_from_description("T2 CUBE"));
         assert!(!T2ProcessingStrategy::is_flair_from_description("T2 AXI"));
     }

@@ -138,11 +138,7 @@ mod tests {
             modality: Some("MR".to_string()),
             series_description: Some(series_desc.to_string()),
             repetition_time: tr,
-            mr_acquisition_type: if is_2d {
-                Some("2D".to_string())
-            } else {
-                None
-            },
+            mr_acquisition_type: if is_2d { Some("2D".to_string()) } else { None },
             ..Default::default()
         }
     }

@@ -231,7 +231,12 @@ impl DicomMetadata {
     /// Note: Python does NOT check TR for T2 FLAIR, only TE >= 80 and Inversion Time exists
     pub fn is_t2_flair(&self) -> bool {
         let config = get_config();
-        let te_min = config.thresholds.mr_parameters.t2_flair.te_min.unwrap_or(80.0);
+        let te_min = config
+            .thresholds
+            .mr_parameters
+            .t2_flair
+            .te_min
+            .unwrap_or(80.0);
 
         match self.echo_time {
             Some(te) => te >= te_min && self.inversion_time.is_some(),
@@ -248,7 +253,12 @@ impl DicomMetadata {
     /// ```
     pub fn is_t2_standard(&self) -> bool {
         let config = get_config();
-        let te_min = config.thresholds.mr_parameters.t2_flair.te_min.unwrap_or(80.0);
+        let te_min = config
+            .thresholds
+            .mr_parameters
+            .t2_flair
+            .te_min
+            .unwrap_or(80.0);
 
         match self.echo_time {
             Some(te) => te >= te_min && self.inversion_time.is_none(),

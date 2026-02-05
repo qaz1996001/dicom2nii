@@ -25,8 +25,8 @@ fn main() -> Result<()> {
     };
 
     // Initialize logging with appropriate level
-    let filter = EnvFilter::from_default_env()
-        .add_directive(format!("dicom2nii={}", log_level).parse()?);
+    let filter =
+        EnvFilter::from_default_env().add_directive(format!("dicom2nii={}", log_level).parse()?);
 
     tracing_subscriber::registry()
         .with(fmt::layer())

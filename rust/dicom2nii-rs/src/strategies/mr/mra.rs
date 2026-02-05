@@ -460,7 +460,12 @@ mod tests {
         let vr_brain = MravrBrainProcessingStrategy::new();
         let vr_neck = MravrNeckProcessingStrategy::new();
 
-        for strategy in [&brain as &dyn ProcessingStrategy, &neck, &vr_brain, &vr_neck] {
+        for strategy in [
+            &brain as &dyn ProcessingStrategy,
+            &neck,
+            &vr_brain,
+            &vr_neck,
+        ] {
             assert!(strategy.supports_modality("MR"));
             assert!(strategy.supports_modality("mr"));
             assert!(!strategy.supports_modality("CT"));

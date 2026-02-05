@@ -12,75 +12,81 @@
  * for series identification and organization.
  */
 export interface DicomMetadata {
+  // Patient Information
   /** Patient ID (0010,0020) */
   readonly patientId: string | null;
-
   /** Patient Birth Date (0010,0030) */
   readonly patientBirthDate: string | null;
-
   /** Patient Sex (0010,0040) */
   readonly patientSex: string | null;
-
   /** Patient Age (0010,1010) */
   readonly patientAge: string | null;
 
+  // Study Information
   /** Study Date (0008,0020) */
   readonly studyDate: string | null;
-
   /** Study Time (0008,0030) */
   readonly studyTime: string | null;
-
   /** Accession Number (0008,0050) */
   readonly accessionNumber: string | null;
-
   /** Modality (0008,0060) - CT, MR, etc. */
   readonly modality: string | null;
-
   /** Study Description (0008,1030) */
   readonly studyDescription: string | null;
 
+  // Series Information
   /** Series Date (0008,0021) */
   readonly seriesDate: string | null;
-
   /** Series Time (0008,0031) */
   readonly seriesTime: string | null;
-
   /** Series Description (0008,103E) */
   readonly seriesDescription: string | null;
-
   /** Series Number (0020,0011) */
   readonly seriesNumber: number | null;
 
-  /** Image Type (0008,0008) */
-  readonly imageType: string[];
-
+  // MR-specific Parameters
   /** MR Acquisition Type (0018,0023) - 2D or 3D */
   readonly mrAcquisitionType: string | null;
-
   /** Repetition Time in ms (0018,0080) */
   readonly repetitionTime: number | null;
-
   /** Echo Time in ms (0018,0081) */
   readonly echoTime: number | null;
-
   /** Inversion Time in ms (0018,0082) */
   readonly inversionTime: number | null;
-
   /** Contrast/Bolus Agent (0018,0010) */
   readonly contrastAgent: string | null;
-
-  /** Pulse Sequence Name - vendor specific */
+  /** Pulse Sequence Name - vendor specific (0019,109C) */
   readonly pulseSequenceName: string | null;
 
+  // Diffusion Parameters
   /** Diffusion b-value */
   readonly bValue: number | null;
-
   /** DTI diffusion directions count */
   readonly dtiDiffusionDirections: number | null;
 
+  // Image Information
+  /** Image Type (0008,0008) - e.g., ["ORIGINAL", "PRIMARY", "M"] */
+  readonly imageType: string[];
+  /** Instance Creation Time (0008,0013) */
+  readonly instanceCreationTime: string | null;
+  /** Image Orientation Patient (0020,0037) - direction cosines */
+  readonly imageOrientation: number[] | null;
+  /** Image Position Patient (0020,0032) - x,y,z coordinates */
+  readonly imagePosition: number[] | null;
+
+  // Vendor-specific
   /** Manufacturer Model Name (0008,1090) */
   readonly manufacturerModel: string | null;
+  /** SWAN Phase Tag (0043,102F) - GE private tag */
+  readonly swanPhaseTag: number | null;
+  /** ASL Technique (0043,10A4) - GE private tag */
+  readonly aslTechnique: string | null;
+  /** Conversion Type (0008,0064) - used for ASL COLOR detection */
+  readonly conversionType: string | null;
+  /** Functional Processing Name (0051,1002) - used for CBF/rCBF/rCBV/MTT */
+  readonly functionalProcessingName: string | null;
 
+  // Methods
   /**
    * Get the parsed modality as a string.
    * @returns "CT", "MR", or null if invalid
@@ -98,6 +104,56 @@ export interface DicomMetadata {
    * @returns Folder name in format: PatientID_StudyDate_Modality_AccessionNumber
    */
   generateStudyFolder(): string;
+
+  /**
+   * Determine image orientation from direction cosines.
+   * @returns "AXI", "SAG", "COR" (or with "r" suffix for reformatted), or null
+   */
+  getOrientation(): string | null;
+
+  /**
+   * Check if this is an original/primary image.
+   * @returns true if first element of imageType is "ORIGINAL"
+   */
+  isOriginal(): boolean;
+
+  /**
+   * Check if this is a derived image.
+   * @returns true if first element of imageType is "DERIVED"
+   */
+  isDerived(): boolean;
+
+  /**
+   * Check if this is a reformatted image.
+   * @returns true if imageType contains "REFORMATTED"
+   */
+  isReformatted(): boolean;
+
+  /**
+   * Check if T1 FLAIR based on TR/TE thresholds.
+   * @returns true if TR < 3000 and TE < 30
+   */
+  isT1Flair(): boolean;
+
+  /**
+   * Check if T2 FLAIR based on TE and inversion time.
+   * @returns true if TE >= 80 and inversionTime is present
+   */
+  isT2Flair(): boolean;
+
+  /**
+   * Check if BRAVO/FSPGR sequence (GE T1-weighted 3D).
+   * Checks pulseSequenceName for "BRAVO", "FSPGR", or "EFGRE3D".
+   * @returns true if pulseSequenceName indicates BRAVO sequence
+   */
+  isBravo(): boolean;
+
+  /**
+   * Check if CUBE sequence.
+   * Checks pulseSequenceName for "CUBE".
+   * @returns true if pulseSequenceName indicates CUBE sequence
+   */
+  isCube(): boolean;
 }
 
 /**
@@ -108,6 +164,31 @@ export interface DicomMetadata {
  * @throws Error if the file cannot be read or is not a valid DICOM file
  */
 export function dicomMetadataFromFile(path: string): DicomMetadata;
+
+/**
+ * Result of converting a single DICOM series to NIfTI.
+ *
+ * Contains information about the conversion result for a single series.
+ */
+export interface SeriesConversionResult {
+  /** Series UID */
+  readonly seriesUid: string;
+
+  /** Identified series name (e.g., "T1BRAVO_AXI") */
+  readonly seriesName: string;
+
+  /** Number of files in the series */
+  readonly fileCount: number;
+
+  /** Output NIfTI path (if successful) */
+  readonly outputPath: string | null;
+
+  /** Whether conversion was successful */
+  readonly success: boolean;
+
+  /** Error message if failed */
+  readonly error: string | null;
+}
 
 /**
  * Result of converting a complete DICOM study to NIfTI.
@@ -135,6 +216,9 @@ export interface StudyConversionResult {
 
   /** Number of failed conversions */
   readonly failed: number;
+
+  /** Detailed results for each series */
+  readonly seriesResults: SeriesConversionResult[];
 
   /**
    * Check if all series were successfully converted.

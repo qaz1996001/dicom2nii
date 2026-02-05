@@ -119,7 +119,11 @@ impl AslProcessingStrategy {
 
     /// Process 3D acquisitions
     /// Python: type_3D_series_rename_mapping + type_3D_series_rename_dict
-    fn process_3d(&self, series_desc: &str, metadata: &DicomMetadata) -> Option<MRSeriesRenameEnum> {
+    fn process_3d(
+        &self,
+        series_desc: &str,
+        metadata: &DicomMetadata,
+    ) -> Option<MRSeriesRenameEnum> {
         // Check patterns in order (most specific first)
         // More specific patterns (those with additional qualifiers) must be checked before general patterns
 
@@ -161,7 +165,10 @@ impl AslProcessingStrategy {
 
         // 8. ASLPRODCBF: ".*(CBF).*" (excluding rCBF) with tag verification
         // Python type_3D_series_rename_dict: {ASLPRODCBF, ASL, CBF}
-        if self.is_cbf_not_rcbf(series_desc) && self.has_asl_tag(metadata) && self.has_cbf_tag(metadata) {
+        if self.is_cbf_not_rcbf(series_desc)
+            && self.has_asl_tag(metadata)
+            && self.has_cbf_tag(metadata)
+        {
             return Some(MRSeriesRenameEnum::ASLPRODCBF);
         }
 
@@ -170,12 +177,19 @@ impl AslProcessingStrategy {
 
     /// Process NULL acquisitions (no MR Acquisition Type)
     /// Python: type_null_series_rename_mapping + type_null_series_rename_dict
-    fn process_null(&self, series_desc: &str, metadata: &DicomMetadata) -> Option<MRSeriesRenameEnum> {
+    fn process_null(
+        &self,
+        series_desc: &str,
+        metadata: &DicomMetadata,
+    ) -> Option<MRSeriesRenameEnum> {
         // ASLPRODCBF_COLOR: ".*(CBF|SCREENSAVE).*"
         // Python type_null_series_rename_dict: {ASLPRODCBF_COLOR, ASL, CBF, COLOR}
         if CBF_SCREENSAVE_PATTERN.is_match(series_desc) {
             // Verify tags: ASL, CBF, and COLOR (conversion_type exists)
-            if self.has_asl_tag(metadata) && self.has_cbf_tag(metadata) && metadata.has_conversion_type() {
+            if self.has_asl_tag(metadata)
+                && self.has_cbf_tag(metadata)
+                && metadata.has_conversion_type()
+            {
                 return Some(MRSeriesRenameEnum::ASLPRODCBF_COLOR);
             }
         }
@@ -312,7 +326,11 @@ mod tests {
             mr_acquisition_type: None,
             pulse_sequence_name: Some("ASL".to_string()),
             functional_processing_name: Some("CBF".to_string()),
-            conversion_type: if has_color { Some("WSD".to_string()) } else { None },
+            conversion_type: if has_color {
+                Some("WSD".to_string())
+            } else {
+                None
+            },
             ..Default::default()
         }
     }

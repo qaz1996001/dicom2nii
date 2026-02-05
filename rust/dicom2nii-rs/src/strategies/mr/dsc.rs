@@ -66,7 +66,11 @@ impl DscProcessingStrategy {
 
     /// Process NULL acquisitions (perfusion maps)
     /// Python: type_null_series_rename_mapping + functional_processing_name verification
-    fn process_null(&self, series_desc: &str, metadata: &DicomMetadata) -> Option<MRSeriesRenameEnum> {
+    fn process_null(
+        &self,
+        series_desc: &str,
+        metadata: &DicomMetadata,
+    ) -> Option<MRSeriesRenameEnum> {
         // Get functional processing name for verification
         let fpn = metadata.get_functional_processing_name();
 

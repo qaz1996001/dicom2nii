@@ -132,6 +132,10 @@ pub struct PipelineArgs {
     #[arg(long)]
     pub delete_intermediate: bool,
 
+    /// Skip post-processing step
+    #[arg(long)]
+    pub skip_postprocess: bool,
+
     /// Overwrite existing output files
     #[arg(long)]
     pub overwrite: bool,

@@ -8,6 +8,7 @@ pub mod config;
 pub mod dicom;
 pub mod manager;
 pub mod nifti;
+pub mod postprocess;
 pub mod strategies;
 pub mod utils;
 
@@ -27,6 +28,7 @@ pub use config::{
 pub use dicom::{DicomMetadata, DicomReader};
 pub use manager::{ConvertManager, SeriesOrganizer};
 pub use nifti::NiftiConverter;
+pub use postprocess::{DicomPostProcessManager, NiftiPostProcessManager};
 pub use strategies::{ProcessingStrategy, StrategyRegistry};
 
 /// Library version

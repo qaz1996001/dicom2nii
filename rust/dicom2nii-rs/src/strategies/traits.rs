@@ -120,15 +120,11 @@ impl StrategyRegistry {
         registry.register(Arc::new(super::mr::adc::AdcProcessingStrategy::new()));
         registry.register(Arc::new(super::mr::swan::ESwanProcessingStrategy::new())); // eSWAN has priority 34
         registry.register(Arc::new(super::mr::swan::SwanProcessingStrategy::new())); // SWAN has priority 35
-        // MRA strategies (4 strategies matching Python: priorities 40-43)
+                                                                                     // MRA strategies (4 strategies matching Python: priorities 40-43)
         registry.register(Arc::new(super::mr::mra::MraBrainProcessingStrategy::new())); // Priority 40
         registry.register(Arc::new(super::mr::mra::MraNeckProcessingStrategy::new())); // Priority 41
-        registry.register(Arc::new(
-            super::mr::mra::MravrBrainProcessingStrategy::new(),
-        )); // Priority 42
-        registry.register(Arc::new(
-            super::mr::mra::MravrNeckProcessingStrategy::new(),
-        )); // Priority 43
+        registry.register(Arc::new(super::mr::mra::MravrBrainProcessingStrategy::new())); // Priority 42
+        registry.register(Arc::new(super::mr::mra::MravrNeckProcessingStrategy::new())); // Priority 43
         registry.register(Arc::new(super::mr::t1::T1ProcessingStrategy::new()));
         registry.register(Arc::new(super::mr::t2::T2ProcessingStrategy::new()));
 
@@ -168,15 +164,11 @@ impl StrategyRegistry {
         registry.register(Arc::new(super::mr::adc::AdcProcessingStrategy::new()));
         registry.register(Arc::new(super::mr::swan::ESwanProcessingStrategy::new())); // eSWAN has priority 34
         registry.register(Arc::new(super::mr::swan::SwanProcessingStrategy::new())); // SWAN has priority 35
-        // MRA strategies (4 strategies matching Python: priorities 40-43)
+                                                                                     // MRA strategies (4 strategies matching Python: priorities 40-43)
         registry.register(Arc::new(super::mr::mra::MraBrainProcessingStrategy::new())); // Priority 40
         registry.register(Arc::new(super::mr::mra::MraNeckProcessingStrategy::new())); // Priority 41
-        registry.register(Arc::new(
-            super::mr::mra::MravrBrainProcessingStrategy::new(),
-        )); // Priority 42
-        registry.register(Arc::new(
-            super::mr::mra::MravrNeckProcessingStrategy::new(),
-        )); // Priority 43
+        registry.register(Arc::new(super::mr::mra::MravrBrainProcessingStrategy::new())); // Priority 42
+        registry.register(Arc::new(super::mr::mra::MravrNeckProcessingStrategy::new())); // Priority 43
         registry.register(Arc::new(super::mr::t1::T1ProcessingStrategy::new()));
         registry.register(Arc::new(super::mr::t2::T2ProcessingStrategy::new()));
 
@@ -216,7 +208,10 @@ impl StrategyRegistry {
 
         for strategy in &self.strategies {
             if !strategy.supports_modality(modality) {
-                debug!("  Strategy '{}': skipped (modality mismatch)", strategy.name());
+                debug!(
+                    "  Strategy '{}': skipped (modality mismatch)",
+                    strategy.name()
+                );
                 continue;
             }
 

@@ -258,10 +258,7 @@ impl ProcessingStrategy for T1ProcessingStrategy {
                 Ok(ProcessingResult::matched(s.to_string()))
             }
             None => {
-                debug!(
-                    "T1: no exact match for key {:?}, returning NotMatched",
-                    key
-                );
+                debug!("T1: no exact match for key {:?}, returning NotMatched", key);
                 // Unlike before, return NotMatched if no exact match found
                 // This is more conservative and matches Python behavior
                 Ok(ProcessingResult::NotMatched)

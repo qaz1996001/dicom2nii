@@ -8,6 +8,7 @@ use crate::config::{
 };
 use crate::manager::{ConvertManager, OrganizeResult, SeriesOrganizer};
 use crate::nifti::NiftiConverter;
+use crate::postprocess::{DicomPostProcessManager, NiftiPostProcessManager};
 use crate::strategies::StrategyRegistry;
 use crate::utils::fs::{collect_dicom_files, ensure_dir, remove_dir_if_exists};
 use crate::utils::ProcessingTimer;
@@ -186,6 +187,25 @@ pub fn convert(args: ConvertArgs) -> Result<()> {
         }
     }
 
+    // Step 4: Post-processing
+    if !args.skip_postprocess {
+        println!("\nRunning post-processing...");
+
+        // NIfTI post-processing
+        let nifti_manager = NiftiPostProcessManager::new();
+        if let Err(e) = nifti_manager.post_process(&args.output) {
+            warn!("NIfTI post-processing warning: {}", e);
+        }
+
+        // DICOM post-processing (on input directory which contains organized DICOMs)
+        let dicom_manager = DicomPostProcessManager::new();
+        if let Err(e) = dicom_manager.post_process(&args.input) {
+            warn!("DICOM post-processing warning: {}", e);
+        }
+
+        println!("Post-processing complete");
+    }
+
     Ok(())
 }
 
@@ -300,6 +320,23 @@ pub fn pipeline(args: PipelineArgs) -> Result<()> {
         // Count results for this study
         let study_success = results.iter().filter(|(_, r)| r.is_ok()).count();
         let study_failed = results.iter().filter(|(_, r)| r.is_err()).count();
+
+        // Post-processing for this study
+        if !args.skip_postprocess {
+            info!("  Running post-processing for study...");
+
+            // NIfTI post-processing on the study output directory
+            let nifti_manager = NiftiPostProcessManager::new();
+            if let Err(e) = nifti_manager.post_process(&study_output_dir) {
+                warn!("  NIfTI post-processing warning: {}", e);
+            }
+
+            // DICOM post-processing on the intermediate study directory
+            let dicom_manager = DicomPostProcessManager::new();
+            if let Err(e) = dicom_manager.post_process(study_path) {
+                warn!("  DICOM post-processing warning: {}", e);
+            }
+        }
 
         println!(
             "  Study complete: {} success, {} failed",
@@ -594,10 +631,7 @@ pub fn download(args: DownloadArgs) -> Result<()> {
     println!("Processing {} accession(s)...", accessions.len());
 
     // Get configuration values with defaults
-    let url = args
-        .url
-        .clone()
-        .unwrap_or_else(|| DEFAULT_URL.to_string());
+    let url = args.url.clone().unwrap_or_else(|| DEFAULT_URL.to_string());
     let analyze_url = args
         .analyze_url
         .clone()
@@ -648,7 +682,10 @@ pub fn download(args: DownloadArgs) -> Result<()> {
             // Find study by accession
             match client.find_study_by_accession(accession, &modality).await {
                 Ok(study_uid) => {
-                    pb.set_message(format!("Found study: {}", &study_uid[..8.min(study_uid.len())]));
+                    pb.set_message(format!(
+                        "Found study: {}",
+                        &study_uid[..8.min(study_uid.len())]
+                    ));
 
                     // Get remote series
                     match client.get_remote_series(&modality, &study_uid).await {
@@ -686,8 +723,7 @@ pub fn download(args: DownloadArgs) -> Result<()> {
                                         .await
                                     {
                                         Ok(Some(job_id)) => {
-                                            if let Err(e) =
-                                                client.wait_for_job(&job_id, &pb).await
+                                            if let Err(e) = client.wait_for_job(&job_id, &pb).await
                                             {
                                                 pb.set_message(format!("Job failed: {}", e));
                                             } else {
@@ -758,7 +794,10 @@ pub fn check(args: CheckArgs) -> Result<()> {
             "Series checked:      {}",
             report.summary.total_series_checked
         );
-        println!("Files checked:       {}", report.summary.total_files_checked);
+        println!(
+            "Files checked:       {}",
+            report.summary.total_files_checked
+        );
         println!("DWI fixes:           {}", report.summary.dwi_fixes);
         println!(
             "ADC duplicates:      {}",
@@ -793,7 +832,8 @@ fn write_organize_csv_report(result: &OrganizeResult, path: impl AsRef<Path>) ->
         ensure_dir(parent)?;
     }
 
-    let file = File::create(path).with_context(|| format!("Failed to create CSV file: {:?}", path))?;
+    let file =
+        File::create(path).with_context(|| format!("Failed to create CSV file: {:?}", path))?;
     let mut writer = BufWriter::new(file);
 
     // Write header
@@ -818,7 +858,11 @@ fn write_organize_csv_report(result: &OrganizeResult, path: impl AsRef<Path>) ->
             .map(|s| escape_csv_field(s))
             .unwrap_or_default();
 
-        writeln!(writer, "{},{},{},{},{}", entry.status, source, dest, series, reason)?;
+        writeln!(
+            writer,
+            "{},{},{},{},{}",
+            entry.status, source, dest, series, reason
+        )?;
     }
 
     writer.flush()?;

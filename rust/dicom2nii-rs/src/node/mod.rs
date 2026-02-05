@@ -41,7 +41,7 @@ use napi_derive::napi;
 use std::path::Path;
 
 use crate::dicom::DicomReader;
-use crate::manager::{ConvertManager, StudyConversionResult};
+use crate::manager::{ConvertManager, SeriesConversionResult, StudyConversionResult};
 use crate::strategies::ProcessingResult;
 
 // ============================================================================
@@ -166,11 +166,40 @@ pub struct JsDicomMetadata {
     /// Diffusion b-value
     #[napi(readonly)]
     pub b_value: Option<i32>,
+    /// DTI diffusion directions count
+    #[napi(readonly)]
+    pub dti_diffusion_directions: Option<u32>,
+
+    // Image Information
+    /// Image Type (0008,0008) - e.g., ["ORIGINAL", "PRIMARY", "M"]
+    #[napi(readonly)]
+    pub image_type: Vec<String>,
+    /// Instance Creation Time (0008,0013)
+    #[napi(readonly)]
+    pub instance_creation_time: Option<String>,
+    /// Image Orientation Patient (0020,0037) - direction cosines
+    #[napi(readonly)]
+    pub image_orientation: Option<Vec<f64>>,
+    /// Image Position Patient (0020,0032) - x,y,z coordinates
+    #[napi(readonly)]
+    pub image_position: Option<Vec<f64>>,
 
     // Vendor-specific
     /// Scanner model
     #[napi(readonly)]
     pub manufacturer_model: Option<String>,
+    /// SWAN Phase Tag (0043,102F) - GE private tag
+    #[napi(readonly)]
+    pub swan_phase_tag: Option<i32>,
+    /// ASL Technique (0043,10A4) - GE private tag
+    #[napi(readonly)]
+    pub asl_technique: Option<String>,
+    /// Conversion Type (0008,0064) - used for ASL COLOR detection
+    #[napi(readonly)]
+    pub conversion_type: Option<String>,
+    /// Functional Processing Name (0051,1002) - used for CBF/rCBF/rCBV/MTT
+    #[napi(readonly)]
+    pub functional_processing_name: Option<String>,
 }
 
 #[napi]
@@ -244,32 +273,212 @@ impl JsDicomMetadata {
             sanitize_filename(accession)
         )
     }
+
+    /// Determine image orientation from direction cosines
+    ///
+    /// @returns "AXI", "SAG", "COR" (or with "r" suffix for reformatted), or null
+    #[napi]
+    pub fn get_orientation(&self) -> Option<String> {
+        let orientation = self.image_orientation.as_ref()?;
+        if orientation.len() < 6 {
+            return None;
+        }
+
+        let is_reformatted = self.is_reformatted();
+
+        // Calculate absolute values and determine primary axes
+        let abs_vals: Vec<f64> = orientation.iter().map(|v| v.abs()).collect();
+
+        // Sort indices by absolute value (descending)
+        let mut indices: Vec<usize> = (0..6).collect();
+        indices.sort_by(|&a, &b| {
+            abs_vals[b]
+                .partial_cmp(&abs_vals[a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        let (i1, i2) = (indices[0], indices[1]);
+
+        // Determine orientation based on dominant axes
+        let base = match (i1, i2) {
+            (0, 4) | (4, 0) | (0, 1) | (1, 0) => "AXI",
+            (1, 5) | (5, 1) | (1, 2) | (2, 1) => "SAG",
+            (0, 5) | (5, 0) | (2, 3) | (3, 2) => "COR",
+            _ => "AXI", // Default to axial
+        };
+
+        Some(if is_reformatted {
+            format!("{}r", base)
+        } else {
+            base.to_string()
+        })
+    }
+
+    /// Check if this is an original/primary image
+    ///
+    /// @returns true if first element of image_type is "ORIGINAL"
+    #[napi]
+    pub fn is_original(&self) -> bool {
+        self.image_type
+            .first()
+            .map(|t| t.to_uppercase() == "ORIGINAL")
+            .unwrap_or(false)
+    }
+
+    /// Check if this is a derived image
+    ///
+    /// @returns true if first element of image_type is "DERIVED"
+    #[napi]
+    pub fn is_derived(&self) -> bool {
+        self.image_type
+            .first()
+            .map(|t| t.to_uppercase() == "DERIVED")
+            .unwrap_or(false)
+    }
+
+    /// Check if this is a reformatted image
+    ///
+    /// @returns true if image_type contains "REFORMATTED"
+    #[napi]
+    pub fn is_reformatted(&self) -> bool {
+        self.image_type
+            .iter()
+            .any(|t| t.to_uppercase() == "REFORMATTED")
+    }
+
+    /// Check if T1 FLAIR based on TR/TE thresholds
+    ///
+    /// @returns true if TR < 3000 and TE < 30
+    #[napi]
+    pub fn is_t1_flair(&self) -> bool {
+        match (self.repetition_time, self.echo_time) {
+            (Some(tr), Some(te)) => tr < 3000.0 && te < 30.0,
+            _ => false,
+        }
+    }
+
+    /// Check if T2 FLAIR based on TE and inversion time
+    ///
+    /// Python reference: TE >= 80 and inversion_time exists
+    /// @returns true if TE >= 80 and inversion_time is present
+    #[napi]
+    pub fn is_t2_flair(&self) -> bool {
+        self.echo_time
+            .map(|te| te >= 80.0 && self.inversion_time.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Check if BRAVO/FSPGR sequence (GE T1-weighted 3D)
+    ///
+    /// Checks pulse_sequence_name for "BRAVO", "FSPGR", or "EFGRE3D"
+    /// @returns true if pulse_sequence_name indicates BRAVO sequence
+    #[napi]
+    pub fn is_bravo(&self) -> bool {
+        self.pulse_sequence_name
+            .as_ref()
+            .map(|s| {
+                let upper = s.to_uppercase();
+                upper.contains("BRAVO") || upper.contains("FSPGR") || upper.contains("EFGRE3D")
+            })
+            .unwrap_or(false)
+    }
+
+    /// Check if CUBE sequence
+    ///
+    /// Checks pulse_sequence_name for "CUBE"
+    /// @returns true if pulse_sequence_name indicates CUBE sequence
+    #[napi]
+    pub fn is_cube(&self) -> bool {
+        self.pulse_sequence_name
+            .as_ref()
+            .map(|s| s.to_uppercase().contains("CUBE"))
+            .unwrap_or(false)
+    }
 }
 
 impl From<crate::dicom::DicomMetadata> for JsDicomMetadata {
     fn from(metadata: crate::dicom::DicomMetadata) -> Self {
         Self {
+            // Patient Information
             patient_id: metadata.patient_id,
             patient_birth_date: metadata.patient_birth_date,
             patient_sex: metadata.patient_sex,
             patient_age: metadata.patient_age,
+            // Study Information
             study_date: metadata.study_date,
             study_time: metadata.study_time,
             accession_number: metadata.accession_number,
             modality: metadata.modality,
             study_description: metadata.study_description,
+            // Series Information
             series_date: metadata.series_date,
             series_time: metadata.series_time,
             series_description: metadata.series_description,
             series_number: metadata.series_number,
+            // MR-specific Parameters
             mr_acquisition_type: metadata.mr_acquisition_type,
             repetition_time: metadata.repetition_time,
             echo_time: metadata.echo_time,
             inversion_time: metadata.inversion_time,
             contrast_agent: metadata.contrast_agent,
             pulse_sequence_name: metadata.pulse_sequence_name,
+            // Diffusion Parameters
             b_value: metadata.b_value,
+            dti_diffusion_directions: metadata.dti_diffusion_directions,
+            // Image Information
+            image_type: metadata.image_type,
+            instance_creation_time: metadata.instance_creation_time,
+            image_orientation: metadata.image_orientation.map(|a| a.to_vec()),
+            image_position: metadata.image_position.map(|a| a.to_vec()),
+            // Vendor-specific
             manufacturer_model: metadata.manufacturer_model,
+            swan_phase_tag: metadata.swan_phase_tag,
+            asl_technique: metadata.asl_technique,
+            conversion_type: metadata.conversion_type,
+            functional_processing_name: metadata.functional_processing_name,
+        }
+    }
+}
+
+// ============================================================================
+// Series Conversion Result
+// ============================================================================
+
+/// Result of converting a single DICOM series
+///
+/// Contains information about the conversion result for a single series.
+#[derive(Clone)]
+#[napi(js_name = "SeriesConversionResult")]
+pub struct JsSeriesConversionResult {
+    /// Series UID
+    #[napi(readonly)]
+    pub series_uid: String,
+    /// Identified series name (e.g., "T1BRAVO_AXI")
+    #[napi(readonly)]
+    pub series_name: String,
+    /// Number of files in the series
+    #[napi(readonly)]
+    pub file_count: u32,
+    /// Output NIfTI path (if successful)
+    #[napi(readonly)]
+    pub output_path: Option<String>,
+    /// Whether conversion was successful
+    #[napi(readonly)]
+    pub success: bool,
+    /// Error message if failed
+    #[napi(readonly)]
+    pub error: Option<String>,
+}
+
+impl From<SeriesConversionResult> for JsSeriesConversionResult {
+    fn from(result: SeriesConversionResult) -> Self {
+        Self {
+            series_uid: result.series_uid,
+            series_name: result.series_name,
+            file_count: result.file_count as u32,
+            output_path: result.output_path.map(|p| p.to_string_lossy().to_string()),
+            success: result.success,
+            error: result.error,
         }
     }
 }
@@ -305,6 +514,9 @@ pub struct JsStudyConversionResult {
     /// Number of failed conversions
     #[napi(readonly)]
     pub failed: u32,
+    /// Detailed results for each series
+    #[napi(readonly)]
+    pub series_results: Vec<JsSeriesConversionResult>,
 }
 
 #[napi]
@@ -339,6 +551,11 @@ impl From<StudyConversionResult> for JsStudyConversionResult {
             total_series: result.total_series as u32,
             successful: result.successful as u32,
             failed: result.failed as u32,
+            series_results: result
+                .series_results
+                .into_iter()
+                .map(JsSeriesConversionResult::from)
+                .collect(),
         }
     }
 }
@@ -493,6 +710,7 @@ mod tests {
             total_series: 10,
             successful: 8,
             failed: 2,
+            series_results: vec![],
         };
 
         assert_eq!(result.success_rate(), 80.0);
@@ -509,6 +727,7 @@ mod tests {
             total_series: 10,
             successful: 10,
             failed: 0,
+            series_results: vec![],
         };
 
         assert_eq!(result.success_rate(), 100.0);
@@ -521,9 +740,9 @@ mod tests {
         assert!(manager.strategy_count() > 0);
     }
 
-    #[test]
-    fn test_js_dicom_metadata_contrast() {
-        let metadata = JsDicomMetadata {
+    /// Helper to create a default JsDicomMetadata for testing
+    fn create_test_metadata() -> JsDicomMetadata {
+        JsDicomMetadata {
             patient_id: None,
             patient_birth_date: None,
             patient_sex: None,
@@ -531,64 +750,6 @@ mod tests {
             study_date: None,
             study_time: None,
             accession_number: None,
-            modality: Some("MR".to_string()),
-            study_description: None,
-            series_date: None,
-            series_time: None,
-            series_description: Some("T1 +C FLAIR".to_string()),
-            series_number: None,
-            mr_acquisition_type: None,
-            repetition_time: None,
-            echo_time: None,
-            inversion_time: None,
-            contrast_agent: None,
-            pulse_sequence_name: None,
-            b_value: None,
-            manufacturer_model: None,
-        };
-
-        assert_eq!(metadata.get_contrast(), "CE");
-    }
-
-    #[test]
-    fn test_js_dicom_metadata_no_contrast() {
-        let metadata = JsDicomMetadata {
-            patient_id: None,
-            patient_birth_date: None,
-            patient_sex: None,
-            patient_age: None,
-            study_date: None,
-            study_time: None,
-            accession_number: None,
-            modality: Some("MR".to_string()),
-            study_description: None,
-            series_date: None,
-            series_time: None,
-            series_description: Some("T1 FLAIR".to_string()),
-            series_number: None,
-            mr_acquisition_type: None,
-            repetition_time: None,
-            echo_time: None,
-            inversion_time: None,
-            contrast_agent: None,
-            pulse_sequence_name: None,
-            b_value: None,
-            manufacturer_model: None,
-        };
-
-        assert_eq!(metadata.get_contrast(), "NE");
-    }
-
-    #[test]
-    fn test_js_dicom_metadata_generate_study_folder() {
-        let metadata = JsDicomMetadata {
-            patient_id: Some("PAT001".to_string()),
-            patient_birth_date: None,
-            patient_sex: None,
-            patient_age: None,
-            study_date: Some("20240115".to_string()),
-            study_time: None,
-            accession_number: Some("ACC123".to_string()),
             modality: Some("MR".to_string()),
             study_description: None,
             series_date: None,
@@ -602,12 +763,148 @@ mod tests {
             contrast_agent: None,
             pulse_sequence_name: None,
             b_value: None,
+            dti_diffusion_directions: None,
+            image_type: vec![],
+            instance_creation_time: None,
+            image_orientation: None,
+            image_position: None,
             manufacturer_model: None,
-        };
+            swan_phase_tag: None,
+            asl_technique: None,
+            conversion_type: None,
+            functional_processing_name: None,
+        }
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_contrast() {
+        let mut metadata = create_test_metadata();
+        metadata.series_description = Some("T1 +C FLAIR".to_string());
+
+        assert_eq!(metadata.get_contrast(), "CE");
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_no_contrast() {
+        let mut metadata = create_test_metadata();
+        metadata.series_description = Some("T1 FLAIR".to_string());
+
+        assert_eq!(metadata.get_contrast(), "NE");
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_generate_study_folder() {
+        let mut metadata = create_test_metadata();
+        metadata.patient_id = Some("PAT001".to_string());
+        metadata.study_date = Some("20240115".to_string());
+        metadata.accession_number = Some("ACC123".to_string());
 
         assert_eq!(
             metadata.generate_study_folder(),
             "PAT001_20240115_MR_ACC123"
         );
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_is_original() {
+        let mut metadata = create_test_metadata();
+        metadata.image_type = vec!["ORIGINAL".to_string(), "PRIMARY".to_string()];
+
+        assert!(metadata.is_original());
+        assert!(!metadata.is_derived());
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_is_derived() {
+        let mut metadata = create_test_metadata();
+        metadata.image_type = vec!["DERIVED".to_string(), "SECONDARY".to_string()];
+
+        assert!(metadata.is_derived());
+        assert!(!metadata.is_original());
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_is_reformatted() {
+        let mut metadata = create_test_metadata();
+        metadata.image_type = vec![
+            "ORIGINAL".to_string(),
+            "PRIMARY".to_string(),
+            "REFORMATTED".to_string(),
+        ];
+
+        assert!(metadata.is_reformatted());
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_orientation() {
+        let mut metadata = create_test_metadata();
+        // Axial orientation direction cosines
+        metadata.image_orientation = Some(vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+
+        assert_eq!(metadata.get_orientation(), Some("AXI".to_string()));
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_orientation_reformatted() {
+        let mut metadata = create_test_metadata();
+        metadata.image_orientation = Some(vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+        metadata.image_type = vec!["ORIGINAL".to_string(), "REFORMATTED".to_string()];
+
+        assert_eq!(metadata.get_orientation(), Some("AXIr".to_string()));
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_is_t1_flair() {
+        let mut metadata = create_test_metadata();
+        metadata.repetition_time = Some(2500.0);
+        metadata.echo_time = Some(20.0);
+
+        assert!(metadata.is_t1_flair());
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_is_t2_flair() {
+        let mut metadata = create_test_metadata();
+        metadata.echo_time = Some(100.0);
+        metadata.inversion_time = Some(2000.0);
+
+        assert!(metadata.is_t2_flair());
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_is_bravo() {
+        let mut metadata = create_test_metadata();
+        metadata.pulse_sequence_name = Some("BRAVO".to_string());
+
+        assert!(metadata.is_bravo());
+
+        metadata.pulse_sequence_name = Some("FSPGR".to_string());
+        assert!(metadata.is_bravo());
+
+        metadata.pulse_sequence_name = Some("EFGRE3D".to_string());
+        assert!(metadata.is_bravo());
+    }
+
+    #[test]
+    fn test_js_dicom_metadata_is_cube() {
+        let mut metadata = create_test_metadata();
+        metadata.pulse_sequence_name = Some("CUBE T2".to_string());
+
+        assert!(metadata.is_cube());
+    }
+
+    #[test]
+    fn test_js_series_conversion_result() {
+        let result = JsSeriesConversionResult {
+            series_uid: "1.2.3.4".to_string(),
+            series_name: "T1BRAVO_AXI".to_string(),
+            file_count: 180,
+            output_path: Some("/output/T1BRAVO_AXI.nii.gz".to_string()),
+            success: true,
+            error: None,
+        };
+
+        assert!(result.success);
+        assert_eq!(result.series_name, "T1BRAVO_AXI");
     }
 }

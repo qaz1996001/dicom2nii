@@ -95,7 +95,10 @@ impl SeriesOrganizer {
             }
             ProcessingResult::NotMatched => {
                 let series_desc = metadata.series_description.as_deref().unwrap_or("N/A");
-                debug!("No match for series_desc='{}' in {:?}", series_desc, source_path);
+                debug!(
+                    "No match for series_desc='{}' in {:?}",
+                    series_desc, source_path
+                );
                 return Ok(OrganizeFileResult::Skipped {
                     reason: format!("No match: series_desc='{}'", series_desc),
                 });

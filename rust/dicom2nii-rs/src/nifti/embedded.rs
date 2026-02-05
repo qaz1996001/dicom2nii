@@ -164,7 +164,10 @@ pub fn extract_embedded_dcm2niix() -> Result<PathBuf> {
         fs::set_permissions(&binary_path, perms).context("Failed to set executable permissions")?;
     }
 
-    info!("Successfully extracted dcm2niix ({} bytes)", EMBEDDED_DCM2NIIX.len());
+    info!(
+        "Successfully extracted dcm2niix ({} bytes)",
+        EMBEDDED_DCM2NIIX.len()
+    );
     Ok(binary_path)
 }
 

@@ -46,7 +46,9 @@ impl DwiProcessingStrategy {
     /// DWI0/DWI1000 require AXI orientation; other orientations get generic DWI
     fn get_dwi_series_name(&self, metadata: &DicomMetadata) -> MRSeriesRenameEnum {
         let config = get_config();
-        let orientation = metadata.get_orientation().unwrap_or(ImageOrientationEnum::AXI);
+        let orientation = metadata
+            .get_orientation()
+            .unwrap_or(ImageOrientationEnum::AXI);
 
         // Check b-value with orientation constraint (Python set matching)
         // DWI0/DWI1000 require AXI orientation
@@ -128,7 +130,7 @@ mod tests {
     fn test_dwi_pattern() {
         // Python pattern: .*(DWI|AUTODIFF).*
         assert!(DWI_PATTERN.is_match("AX DWI"));
-        assert!(DWI_PATTERN.is_match("AUTODIFF"));  // Python matches this
+        assert!(DWI_PATTERN.is_match("AUTODIFF")); // Python matches this
         assert!(DWI_PATTERN.is_match("DIFFUSION"));
         assert!(DWI_PATTERN.is_match("DW_TRACE"));
         assert!(!DWI_PATTERN.is_match("T1 BRAVO"));
@@ -152,15 +154,24 @@ mod tests {
         let mut metadata = DicomMetadata::default();
         metadata.b_value = Some(0);
         metadata.image_orientation = Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]); // AXI
-        assert_eq!(strategy.get_dwi_series_name(&metadata), MRSeriesRenameEnum::DWI0);
+        assert_eq!(
+            strategy.get_dwi_series_name(&metadata),
+            MRSeriesRenameEnum::DWI0
+        );
 
         // AXI orientation with high b-value -> DWI1000
         metadata.b_value = Some(1000);
-        assert_eq!(strategy.get_dwi_series_name(&metadata), MRSeriesRenameEnum::DWI1000);
+        assert_eq!(
+            strategy.get_dwi_series_name(&metadata),
+            MRSeriesRenameEnum::DWI1000
+        );
 
         // SAG orientation (non-AXI) with any b-value -> generic DWI
         metadata.image_orientation = Some([0.0, 1.0, 0.0, 0.0, 0.0, 1.0]); // SAG
         metadata.b_value = Some(0);
-        assert_eq!(strategy.get_dwi_series_name(&metadata), MRSeriesRenameEnum::DWI);
+        assert_eq!(
+            strategy.get_dwi_series_name(&metadata),
+            MRSeriesRenameEnum::DWI
+        );
     }
 }
